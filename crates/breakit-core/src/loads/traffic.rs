@@ -346,6 +346,11 @@ pub struct Station {
     pub s: f64,
     pub node: usize,
     pub others: Vec<usize>,
+    /// Where the road is at this station before the test: on the lane line
+    /// sideways, at the height of the station's nodes (their mean for a
+    /// [`LaneLine::spread`] lane). The wheels run here, not on a node: the
+    /// nodes of a deck between two trusses are on the trusses, either side
+    /// of the road.
     pub rest: Vec3,
 }
 
@@ -408,11 +413,14 @@ impl Lane {
             .map(|mut g| {
                 g.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
                 let node = g[0].2;
+                let others: Vec<usize> = g[1..].iter().map(|x| x.2).collect();
+                let carry: Vec<usize> = road_nodes(node, &others, line.spread).collect();
+                let mean = carry.iter().map(|&n| s.nodes[n]).sum::<Vec3>() / carry.len() as f64;
                 Station {
                     s: g[0].0,
                     node,
-                    others: g[1..].iter().map(|x| x.2).collect(),
-                    rest: s.nodes[node],
+                    rest: onto_line(mean, line.start, dir),
+                    others,
                 }
             })
             .collect();
@@ -691,17 +699,46 @@ fn rest_rig(veh: &Vehicle, lane: &Lane, t: f64) -> VehicleRig {
     r
 }
 
+/// The nodes whose mean is the road at a station: all of them for a
+/// spread lane, else the one that takes the load.
+fn road_nodes(node: usize, others: &[usize], spread: bool) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(node).chain(others.iter().copied().filter(move |_| spread))
+}
+
+/// `p` moved sideways (horizontally, square to `dir`) onto the lane line
+/// through `start`; its height and its position along the lane are kept.
+fn onto_line(p: Vec3, start: Vec3, dir: Vec3) -> Vec3 {
+    let side = dir.cross(&Vec3::y());
+    if side.norm() < 1e-9 {
+        return p;
+    }
+    let side = side.normalize();
+    p - side * (p - start).dot(&side)
+}
+
+/// The road at station `k` now, extrapolated by `tau` seconds, and its
+/// vertical velocity.
+fn road_point(lane: &Lane, v: &View, k: usize, tau: f64) -> (Vec3, f64) {
+    let st = &lane.stations[k];
+    let (mut x, mut vy, mut n) = (Vec3::zeros(), 0.0, 0.0);
+    for i in road_nodes(st.node, &st.others, lane.spread) {
+        let vel = v.sim.velocity(i);
+        x += v.sim.position(i) + vel * tau;
+        vy += vel.y;
+        n += 1.0;
+    }
+    (onto_line(x / n, lane.start, lane.dir), vy / n)
+}
+
 /// Contact point and its vertical velocity for a wheel at `place`, with the
 /// node positions extrapolated by `tau` seconds.
 fn contact(lane: &Lane, v: &View, place: Place, tau: f64) -> (Vec3, f64) {
     match place {
         Place::Ground(p) => (p, 0.0),
         Place::Deck(k, l) => {
-            let (a, b) = (lane.stations[k].node, lane.stations[k + 1].node);
-            let (va, vb) = (v.sim.velocity(a), v.sim.velocity(b));
-            let xa = v.sim.position(a) + va * tau;
-            let xb = v.sim.position(b) + vb * tau;
-            (xa.lerp(&xb, l), va.y + (vb.y - va.y) * l)
+            let (xa, va) = road_point(lane, v, k, tau);
+            let (xb, vb) = road_point(lane, v, k + 1, tau);
+            (xa.lerp(&xb, l), va + (vb - va) * l)
         }
         Place::Gap => (Vec3::zeros(), 0.0),
     }
