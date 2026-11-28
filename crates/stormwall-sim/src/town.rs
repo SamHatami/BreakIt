@@ -1111,6 +1111,9 @@ impl Layout<'_> {
         self.boat(h.x + side * 23.5, h.face - 2.2, FRAC_PI_2);
         let cx = h.x - side * 25.0;
         self.prop(PropKind::Crates, cx, h.face + 4.0, 1.1, 1.2, 1);
+        // A light on the end of the mole.
+        let tip = h.mole()[2];
+        self.prop(PropKind::Lamp, tip.0, tip.1, 0.0, 1.0, 0);
     }
 
     fn pier(&mut self, start: (f64, f64), yaw: f64, length: f64, width: f64, deck: f64) {
