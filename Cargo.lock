@@ -6102,6 +6102,7 @@ dependencies = [
  "breakit-core",
  "breakit-water",
  "rapier3d",
+ "rayon",
 ]
 
 [[package]]

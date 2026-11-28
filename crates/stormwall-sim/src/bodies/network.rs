@@ -170,6 +170,11 @@ struct Link {
 pub struct Network {
     n: usize,
     l: Vec<f64>,
+    /// First column of each row's envelope.
+    first: Vec<usize>,
+    /// Slot of each part in the factor (a reverse Cuthill-McKee order,
+    /// which keeps the envelope narrow).
+    slot: Vec<usize>,
     links: Vec<Link>,
     /// Bond ids, one per link.
     pub ids: Vec<u32>,
@@ -219,6 +224,10 @@ impl Network {
     ) -> Option<Self> {
         let n = centres.len();
         let dof = 6 * n;
+        let slot = rcm(
+            n,
+            bonds.iter().filter_map(|&(_, a, b, _)| a.map(|a| (a, b))),
+        );
         let mut k = vec![0.0f64; dof * dof];
         let mut links = Vec::with_capacity(bonds.len());
         let mut ids = Vec::with_capacity(bonds.len());
@@ -233,8 +242,8 @@ impl Network {
             let i1 = e1 * e2.powi(3) / 12.0;
             let i2 = e2 * e1.powi(3) / 12.0;
             let link = Link {
-                a,
-                b,
+                a: a.map(|a| slot[a]),
+                b: slot[b],
                 r_a: a.map_or([0.0; 3], |a| v64(bond.point - centres[a])),
                 r_b: v64(bond.point - centres[b]),
                 axes,
@@ -249,7 +258,7 @@ impl Network {
             };
             for (r, (ga, gb)) in link.rows().iter().enumerate() {
                 let s = link.k[r];
-                let blocks: [(Option<usize>, &[f64; 6]); 2] = [(a, ga), (Some(b), gb)];
+                let blocks: [(Option<usize>, &[f64; 6]); 2] = [(link.a, ga), (Some(link.b), gb)];
                 for &(p, gp) in &blocks {
                     let Some(p) = p else { continue };
                     for &(q, gq) in &blocks {
@@ -273,10 +282,15 @@ impl Network {
         for i in 0..dof {
             k[i * dof + i] += eps;
         }
-        cholesky(&mut k, dof)?;
+        let first: Vec<usize> = (0..dof)
+            .map(|i| (0..=i).find(|&j| k[i * dof + j] != 0.0).unwrap_or(i))
+            .collect();
+        cholesky(&mut k, dof, &first)?;
         Some(Self {
             n,
             l: k,
+            first,
+            slot,
             links,
             ids,
         })
@@ -288,12 +302,13 @@ impl Network {
         let dof = 6 * self.n;
         let mut q = vec![0.0f64; dof];
         for i in 0..self.n {
+            let s = self.slot[i];
             for c in 0..3 {
-                q[6 * i + c] = force[i][c] as f64;
-                q[6 * i + 3 + c] = moment[i][c] as f64;
+                q[6 * s + c] = force[i][c] as f64;
+                q[6 * s + 3 + c] = moment[i][c] as f64;
             }
         }
-        cholesky_solve(&self.l, dof, &mut q);
+        cholesky_solve(&self.l, dof, &self.first, &mut q);
         self.links
             .iter()
             .map(|link| {
@@ -319,44 +334,87 @@ impl Network {
     }
 }
 
-/// In-place lower Cholesky factor of the `n`×`n` matrix `a` (row-major).
-fn cholesky(a: &mut [f64], n: usize) -> Option<()> {
-    for j in 0..n {
-        let mut d = a[j * n + j];
-        for k in 0..j {
-            d -= a[j * n + k] * a[j * n + k];
-        }
-        if d <= 0.0 {
-            return None;
-        }
-        let d = d.sqrt();
-        a[j * n + j] = d;
-        for i in j + 1..n {
+/// In-place lower Cholesky factor of the `n`×`n` matrix `a` (row-major)
+/// whose row `i` is zero left of `first[i]` (the factor keeps that
+/// envelope).
+fn cholesky(a: &mut [f64], n: usize, first: &[usize]) -> Option<()> {
+    for i in 0..n {
+        let fi = first[i];
+        for j in fi..=i {
+            let k0 = fi.max(first[j]);
             let mut s = a[i * n + j];
-            for k in 0..j {
+            for k in k0..j {
                 s -= a[i * n + k] * a[j * n + k];
             }
-            a[i * n + j] = s / d;
+            if j == i {
+                if s <= 0.0 {
+                    return None;
+                }
+                a[i * n + i] = s.sqrt();
+            } else {
+                a[i * n + j] = s / a[j * n + j];
+            }
         }
     }
     Some(())
 }
 
-fn cholesky_solve(l: &[f64], n: usize, b: &mut [f64]) {
+fn cholesky_solve(l: &[f64], n: usize, first: &[usize], b: &mut [f64]) {
     for i in 0..n {
         let mut s = b[i];
-        for k in 0..i {
+        for k in first[i]..i {
             s -= l[i * n + k] * b[k];
         }
         b[i] = s / l[i * n + i];
     }
     for i in (0..n).rev() {
-        let mut s = b[i];
-        for k in i + 1..n {
-            s -= l[k * n + i] * b[k];
+        b[i] /= l[i * n + i];
+        let bi = b[i];
+        for k in first[i]..i {
+            b[k] -= l[i * n + k] * bi;
         }
-        b[i] = s / l[i * n + i];
     }
+}
+
+/// Reverse Cuthill-McKee order of `n` nodes joined by `edges`: the slot of
+/// each node.
+fn rcm(n: usize, edges: impl Iterator<Item = (usize, usize)>) -> Vec<usize> {
+    let mut adj = vec![Vec::new(); n];
+    for (a, b) in edges {
+        if a != b && a < n && b < n {
+            adj[a].push(b);
+            adj[b].push(a);
+        }
+    }
+    let mut order = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    while order.len() < n {
+        // Start each component from its node of least degree.
+        let start = (0..n)
+            .filter(|&i| !seen[i])
+            .min_by_key(|&i| adj[i].len())
+            .expect("nodes left");
+        seen[start] = true;
+        let mut head = order.len();
+        order.push(start);
+        while head < order.len() {
+            let v = order[head];
+            head += 1;
+            let mut next: Vec<usize> = adj[v].iter().copied().filter(|&w| !seen[w]).collect();
+            next.sort_by_key(|&w| adj[w].len());
+            for w in next {
+                if !seen[w] {
+                    seen[w] = true;
+                    order.push(w);
+                }
+            }
+        }
+    }
+    let mut slot = vec![0; n];
+    for (k, &v) in order.iter().rev().enumerate() {
+        slot[v] = k;
+    }
+    slot
 }
 
 /// A part's pose in its assembly frame.

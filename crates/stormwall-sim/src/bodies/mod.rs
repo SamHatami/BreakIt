@@ -39,6 +39,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use rapier3d::prelude::*;
+use rayon::prelude::*;
 
 use crate::parts::{Assembly, AssemblyKind, Part, Shape};
 use crate::shore::{Shore, ShoreEvent};
@@ -194,8 +195,10 @@ struct Cluster {
     anchored: bool,
     version: u32,
     gone: bool,
-    /// Load it this step.
+    /// In the water this step.
     check: bool,
+    /// Hit by something this step.
+    hit: bool,
     /// Water level at it when it fell asleep afloat.
     rest_level: Option<f32>,
     /// Its bond network, factored (until a bond breaks).
@@ -276,6 +279,7 @@ pub struct Bodies {
     pub events: Vec<BodyEvent>,
     /// Last step's numbers.
     pub stats: BodyStats,
+    steps: u64,
 }
 
 impl Bodies {
@@ -350,6 +354,7 @@ impl Bodies {
             contacts: Contacts::default(),
             events: Vec::new(),
             stats: BodyStats::default(),
+            steps: 0,
         };
         for a in assemblies {
             me.add(a, shore);
@@ -520,6 +525,7 @@ impl Bodies {
             version: 0,
             gone: false,
             check: false,
+            hit: false,
             rest_level: None,
             net: None,
         });
@@ -579,11 +585,8 @@ impl Bodies {
         }
     }
 
-    /// Builds a cluster's bond network if it has none.
-    fn ensure_network(&mut self, ci: usize) {
-        if self.clusters[ci].net.is_some() {
-            return;
-        }
+    /// The bond network of a cluster as it is now.
+    fn network_for(&self, ci: usize) -> Option<Network> {
         let c = &self.clusters[ci];
         let local: HashMap<u32, usize> = c.parts.iter().enumerate().map(|(k, &p)| (p, k)).collect();
         let centres: Vec<Vector> = c
@@ -609,25 +612,20 @@ impl Bodies {
                 }
             }
         }
-        let net = Network::new(&centres, &list, !c.anchored);
-        self.clusters[ci].net = net;
+        Network::new(&centres, &list, !c.anchored)
     }
 
-    /// Utilisation of every bond of a cluster under forces `f` and moments
-    /// `m` (world frame, one per part in the cluster's order).
-    fn bond_utilisation(&mut self, ci: usize, f: &[Vector], m: &[Vector]) -> Vec<(u32, f32)> {
-        self.ensure_network(ci);
-        let c = &self.clusters[ci];
-        let Some(net) = &c.net else {
-            return Vec::new();
-        };
+    /// Utilisation of every bond in `net` (cluster `ci`'s) under forces
+    /// `f` and moments `m` (world frame, one per part in the cluster's
+    /// order).
+    fn utilisation(&self, ci: usize, net: &Network, f: &[Vector], m: &[Vector]) -> Vec<(u32, f32)> {
         if net.ids.is_empty() {
             return Vec::new();
         }
         let inv = self
             .world
             .bodies
-            .get(c.body)
+            .get(self.clusters[ci].body)
             .map_or(Rotation::IDENTITY, |b| b.rotation().inverse());
         let fb: Vec<Vector> = f.iter().map(|v| inv * *v).collect();
         let mb: Vec<Vector> = m.iter().map(|v| inv * *v).collect();
@@ -639,6 +637,79 @@ impl Bodies {
                 (k, l.utilisation(b.strength, b.area, b.ext))
             })
             .collect()
+    }
+
+    /// [`Self::utilisation`], building the network first if need be.
+    fn bond_utilisation(&mut self, ci: usize, f: &[Vector], m: &[Vector]) -> Vec<(u32, f32)> {
+        if self.clusters[ci].net.is_none() {
+            self.clusters[ci].net = self.network_for(ci);
+        }
+        match &self.clusters[ci].net {
+            Some(net) => self.utilisation(ci, net, f, m),
+            None => Vec::new(),
+        }
+    }
+
+    /// The loads a cluster's bonds carry this step: forces and moments
+    /// per part, world frame. A standing cluster carries its weight; a
+    /// free one only what differs from its rigid motion.
+    fn cluster_loads(&self, ci: usize) -> (Vec<Vector>, Vec<Vector>) {
+        let c = &self.clusters[ci];
+        let anchored = c.anchored;
+        let parts = &c.parts;
+        let mut f: Vec<Vector> = parts
+            .iter()
+            .map(|&p| {
+                let mut l = self.load[p as usize];
+                if anchored {
+                    l.y -= 9.81 * self.parts[p as usize].mass;
+                }
+                l
+            })
+            .collect();
+        let mut m: Vec<Vector> = parts.iter().map(|&p| self.load_m[p as usize]).collect();
+        if !anchored {
+            // Take out each part's share of the cluster's linear and
+            // angular acceleration (d'Alembert).
+            let pose = self
+                .world
+                .bodies
+                .get(c.body)
+                .map_or(Pose::IDENTITY, |b| *b.position());
+            let info: Vec<(f32, Vector, f32)> = parts
+                .iter()
+                .map(|&p| {
+                    let ps = &self.parts[p as usize];
+                    (
+                        ps.mass,
+                        (pose * ps.local).translation,
+                        0.1 * ps.size * ps.size,
+                    )
+                })
+                .collect();
+            let mt: f32 = info.iter().map(|i| i.0).sum::<f32>().max(1e-6);
+            let com: Vector = info.iter().map(|i| i.1 * i.0).sum::<Vector>() / mt;
+            let total: Vector = f.iter().copied().sum();
+            let mut moment = Vector::ZERO;
+            let mut inertia = Mat3::ZERO;
+            for (k, &(mi, x, g)) in info.iter().enumerate() {
+                let r = x - com;
+                moment += m[k] + r.cross(f[k]);
+                inertia += Mat3::from_diagonal(Vector::splat(mi * (g + r.length_squared())))
+                    - Mat3::from_cols(r * (mi * r.x), r * (mi * r.y), r * (mi * r.z));
+            }
+            let alpha = if inertia.determinant().abs() > 1e-9 {
+                inertia.inverse() * moment
+            } else {
+                Vector::ZERO
+            };
+            let acc = total / mt;
+            for (k, &(mi, x, g)) in info.iter().enumerate() {
+                f[k] -= (acc + alpha.cross(x - com)) * mi;
+                m[k] -= alpha * (mi * g);
+            }
+        }
+        (f, m)
     }
 
     /// Sets where a dry vehicle is: `pos` on the ground under its centre,
@@ -1051,7 +1122,7 @@ impl Bodies {
                         let ci = self.parts[p].cluster as usize;
                         let c = &mut self.clusters[ci];
                         if c.anchored || c.parts.len() > 1 {
-                            c.check = true;
+                            c.hit = true;
                         }
                     }
                     (TAG_TILE, cell) => {
@@ -1070,72 +1141,46 @@ impl Bodies {
             }
         }
 
-        // Bonds.
-        let mut solves = 0;
-        let mut worst = 0.0f32;
-        for ci in 0..self.clusters.len() {
-            if !self.clusters[ci].check || self.clusters[ci].gone {
-                continue;
-            }
-            self.clusters[ci].check = false;
-            let anchored = self.clusters[ci].anchored;
-            let parts = &self.clusters[ci].parts;
-            let mut f: Vec<Vector> = parts
-                .iter()
-                .map(|&p| {
-                    let mut l = self.load[p as usize];
-                    if anchored {
-                        l.y -= 9.81 * self.parts[p as usize].mass;
-                    }
-                    l
+        // Bonds: every cluster that was hit this step, and every other
+        // step the ones standing in the water, solved in parallel.
+        let parity = (self.steps & 1) as usize;
+        let jobs: Vec<usize> = (0..self.clusters.len())
+            .filter(|&ci| {
+                let c = &self.clusters[ci];
+                !c.gone && (c.hit || (c.check && (ci & 1) == parity))
+            })
+            .collect();
+        for c in &mut self.clusters {
+            c.check = false;
+            c.hit = false;
+        }
+        let results: Vec<(usize, Option<Network>, Vec<(u32, f32)>)> = {
+            let me = &*self;
+            jobs.par_iter()
+                .map(|&ci| {
+                    let (f, m) = me.cluster_loads(ci);
+                    let c = &me.clusters[ci];
+                    let built = if c.net.is_none() {
+                        me.network_for(ci)
+                    } else {
+                        None
+                    };
+                    let u = match built.as_ref().or(c.net.as_ref()) {
+                        Some(net) => me.utilisation(ci, net, &f, &m),
+                        None => Vec::new(),
+                    };
+                    (ci, built, u)
                 })
-                .collect();
-            let mut m: Vec<Vector> = parts.iter().map(|&p| self.load_m[p as usize]).collect();
-            if !anchored {
-                // A free cluster carries only what differs from its rigid
-                // motion: take out each part's share of the cluster's
-                // linear and angular acceleration (d'Alembert).
-                let pose = self
-                    .world
-                    .bodies
-                    .get(self.clusters[ci].body)
-                    .map_or(Pose::IDENTITY, |b| *b.position());
-                let info: Vec<(f32, Vector, f32)> = parts
-                    .iter()
-                    .map(|&p| {
-                        let ps = &self.parts[p as usize];
-                        (
-                            ps.mass,
-                            (pose * ps.local).translation,
-                            0.1 * ps.size * ps.size,
-                        )
-                    })
-                    .collect();
-                let mt: f32 = info.iter().map(|i| i.0).sum::<f32>().max(1e-6);
-                let com: Vector = info.iter().map(|i| i.1 * i.0).sum::<Vector>() / mt;
-                let total: Vector = f.iter().copied().sum();
-                let mut moment = Vector::ZERO;
-                let mut inertia = Mat3::ZERO;
-                for (k, &(mi, x, g)) in info.iter().enumerate() {
-                    let r = x - com;
-                    moment += m[k] + r.cross(f[k]);
-                    inertia += Mat3::from_diagonal(Vector::splat(mi * (g + r.length_squared())))
-                        - Mat3::from_cols(r * (mi * r.x), r * (mi * r.y), r * (mi * r.z));
-                }
-                let alpha = if inertia.determinant().abs() > 1e-9 {
-                    inertia.inverse() * moment
-                } else {
-                    Vector::ZERO
-                };
-                let acc = total / mt;
-                for (k, &(mi, x, g)) in info.iter().enumerate() {
-                    f[k] -= (acc + alpha.cross(x - com)) * mi;
-                    m[k] -= alpha * (mi * g);
-                }
+                .collect()
+        };
+        let solves = results.len();
+        let mut worst = 0.0f32;
+        for (ci, built, u) in results {
+            if built.is_some() {
+                self.clusters[ci].net = built;
             }
-            solves += 1;
             let mut broke = false;
-            for (k, u) in self.bond_utilisation(ci, &f, &m) {
+            for (k, u) in u {
                 worst = worst.max(u);
                 if u > 1.0 {
                     self.bonds[k as usize].alive = false;
@@ -1146,6 +1191,7 @@ impl Bodies {
                 self.split(ci);
             }
         }
+        self.steps += 1;
 
         // Out of the world.
         let (x0, x1, z0, z1) = (
@@ -1360,6 +1406,7 @@ impl Bodies {
                 version: 0,
                 gone: false,
                 check: false,
+                hit: false,
                 rest_level: None,
                 net: None,
             });
