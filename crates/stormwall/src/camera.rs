@@ -1,11 +1,9 @@
 //! The view: a high, angled perspective camera in the isometric range that
-//! pans along the coast, turns in steps and zooms; and the sun, sky and
-//! haze that go with it.
+//! pans along the coast, turns in steps and zooms. The sun, sky and haze
+//! are the weather's (`weather.rs`).
 
 use std::f32::consts::{FRAC_PI_4, PI};
 
-use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
-use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -55,17 +53,11 @@ impl Rig {
 #[derive(Component)]
 pub struct MainCamera;
 
-/// The sun.
-#[derive(Component)]
-pub struct Sun;
-
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Rig>()
-            .insert_resource(ClearColor(Color::srgb(0.62, 0.78, 0.9)))
-            .insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
@@ -85,36 +77,7 @@ fn setup(mut commands: Commands, rig: Res<Rig>) {
             ..default()
         }),
         rig.transform(),
-        DistanceFog {
-            color: Color::srgba(0.66, 0.79, 0.88, 1.0),
-            falloff: FogFalloff::Linear {
-                start: 900.0,
-                end: 4200.0,
-            },
-            ..default()
-        },
     ));
-    commands.spawn((
-        Sun,
-        DirectionalLight {
-            illuminance: 9000.0,
-            shadow_maps_enabled: true,
-            color: Color::srgb(1.0, 0.95, 0.86),
-            ..default()
-        },
-        Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, -0.9, -0.85, 0.0)),
-        CascadeShadowConfigBuilder {
-            first_cascade_far_bound: 220.0,
-            maximum_distance: 1400.0,
-            ..default()
-        }
-        .build(),
-    ));
-    commands.insert_resource(GlobalAmbientLight {
-        color: Color::srgb(0.75, 0.82, 0.95),
-        brightness: 700.0,
-        ..default()
-    });
 }
 
 fn steer(

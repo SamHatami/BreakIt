@@ -11,6 +11,7 @@ use stormwall_sim::Shore;
 use crate::palette::hex;
 use crate::sim::{Sim, SimSet};
 use crate::terrain::{matte, FlatMesh};
+use crate::weather::Darkness;
 
 pub struct TownViewPlugin;
 
@@ -18,7 +19,7 @@ impl Plugin for TownViewPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreStartup, lights_material)
             .add_systems(Startup, spawn_town)
-            .add_systems(Update, lights.in_set(SimSet::View));
+            .add_systems(Update, (follow_dark, lights).chain().in_set(SimSet::View));
     }
 }
 
@@ -345,6 +346,15 @@ fn spawn_town(
 }
 
 /// Follows [`TownLights::level`] with the glow of the windows.
+/// Windows and lamps come on as the storm darkens the day.
+fn follow_dark(dark: Option<Res<Darkness>>, mut lights: ResMut<TownLights>) {
+    let Some(dark) = dark else { return };
+    let want = ((dark.0 - 0.15) / 0.6).clamp(0.0, 1.0);
+    if (want - lights.level).abs() > 0.01 {
+        lights.level = want;
+    }
+}
+
 fn lights(lights: Res<TownLights>, mut mats: ResMut<Assets<StandardMaterial>>) {
     if !lights.is_changed() {
         return;

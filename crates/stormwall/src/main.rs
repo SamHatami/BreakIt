@@ -24,6 +24,7 @@ mod terrain;
 mod thumbs;
 mod townview;
 mod wallview;
+mod weather;
 
 use bevy::prelude::*;
 use bevy::window::PresentMode;
@@ -59,6 +60,7 @@ fn main() {
             thumbs::ThumbsPlugin,
             townview::TownViewPlugin,
             wallview::WallViewPlugin,
+            weather::WeatherPlugin,
         ))
         .run();
 }

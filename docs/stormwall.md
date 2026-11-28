@@ -7,7 +7,7 @@ solver at full scale; everything else is new.
 | Crate | What |
 | --- | --- |
 | `stormwall-sim` (engine-free) | coast terrain and harbour, the shore (water + walls), wall kinds and how waves break them, storms, the build clock and materials, the town and its traffic, parts, the kit that builds assemblies, rigid bodies (rapier) for everything breakable |
-| `stormwall` (Bevy) | the game: camera, terrain, sea and horizon, modular walls, the town, build tools, bodies, HUD, capture |
+| `stormwall` (Bevy) | the game: camera, terrain, sea and horizon, weather and sky, modular walls, the town, build tools, bodies, HUD, capture |
 
 `cargo run --release -p stormwall`. Headless stills: `STORMWALL_CAPTURE=<dir> STORMWALL_SIZE=1280x720 xvfb-run -a -s "-screen 0 1280x720x24" target/release/stormwall` (about 5 minutes on llvmpipe). Headless numbers: `cargo run --release -p stormwall-sim --example storm_run -- <storm> <none|sandbags|palisade|rock|concrete>`.
 
@@ -192,3 +192,33 @@ chimney; cars and trucks parked on the roads; moored boats; trees; a
 timber pier. The Bevy side (`stormwall/src/bodies.rs`) draws every
 cluster as one mesh in its assembly frame moved by its body, and small
 loose pieces in one debris mesh rebuilt each frame.
+## Weather
+
+`crates/stormwall/src/weather.rs` owns the sun, ambient light, haze,
+clear colour and everything in the sky; it follows the run and nothing
+else sets those.
+
+- **Mood.** Three looks (clear day, solid grey, storm night) blended by
+  two numbers: `gloom` rises over the last minute of the countdown and
+  `dark` follows the storm's envelope. `Darkness(f32)` (0 day, 1 storm
+  night) is the resource for anything that should light up at night;
+  `Weather` also carries rain, wind and the lightning flash.
+- **Sky.** A vertex-coloured dome that follows the camera; its horizon is
+  the haze colour, so the open sea runs into it without a seam. Low-poly
+  clouds drift downwind high over the map and swell into a low dark deck
+  in a storm; a ring of far ones stands on the horizon. The game camera
+  looks down too steeply to see the sky; it is there for flatter views.
+- **Rain and spray.** One mesh of 9000 quads whose vertices are random
+  points in a unit cube; `weather.wesl` moves them, wraps them into a box
+  sized by the camera distance and draws streaks facing the eye. The CPU
+  writes six vectors a frame. The spray is the same mesh in a thin box
+  over the sea, blown level. Splash flecks are a small mesh rebuilt each
+  frame at the water or ground level.
+- **Lightning.** Strikes come every few seconds while the envelope is
+  over 0.55, land on the sea or a headland in view if there is one, and
+  draw a jagged bolt with branches up to the cloud base. The light is a
+  second directional light plus ambient: stroke, two re-strikes, a fading
+  glow (0.75 s). Each strike writes a `Lightning` message (where, how
+  far); `CallLightning` asks for one.
+
+All of it costs about 0.06 ms a frame on the CPU.
