@@ -61,10 +61,10 @@ impl Storm {
     /// The `n`th storm of a run (from 1): each is bigger than the last.
     pub fn nth(n: u32, seed: u32) -> Self {
         let k = n.max(1) as f64 - 1.0;
-        let surge = 1.5 + 0.35 * k;
-        let wave_height = (2.5 + 0.4 * k).min(4.5);
-        let period = (8.5 + 0.6 * k).min(11.0);
-        let wind = 16.0 + 5.0 * k;
+        let surge = (1.4 + 0.15 * k).min(3.2);
+        let wave_height = (2.3 + 0.2 * k).min(4.5);
+        let period = (8.0 + 0.4 * k).min(11.0);
+        let wind = (14.0 + 3.5 * k).min(45.0);
         let name = NAMES[(n as usize - 1) % NAMES.len()].to_string();
         Self::new(n, name, 100.0, surge, wave_height, period, wind, seed ^ n)
     }

@@ -34,7 +34,7 @@ fn main() {
         let mut last = None;
         let mut x = coast.x.0 + 4.0;
         while x < coast.x.1 - 4.0 {
-            let z = coast.shoreline(x) + coast.beach_width - 2.0;
+            let z = coast.shoreline(x) + coast.beach_width + 3.0;
             let c = g.cell_at(x, z).unwrap();
             if let Some(a) = last {
                 let plan = g.plan(a, c, kind);

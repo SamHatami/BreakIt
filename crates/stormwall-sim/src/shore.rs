@@ -16,6 +16,8 @@ use crate::walls::{FailureMode, TileLoad, TileState, WallKind, G, RHO_SEA};
 /// Bed level below which a cell counts as open sea (the surge is fed in
 /// there), m.
 const SEA_BED: f64 = -5.0;
+/// Fastest flow that loads a wall, as a Froude number of the water at it.
+const MAX_FROUDE: f64 = 1.6;
 /// Deepest water a wall may be built in, m below mean sea level.
 pub const MAX_BUILD_DEPTH: f64 = 1.0;
 /// Time constant of the running wave-height estimate at a tile's toe, s.
@@ -117,6 +119,10 @@ impl Shore {
         let config = Config {
             manning: 0.025,
             max_substeps: 8,
+            // Nothing on this coast runs faster (a bore in 6 m of water
+            // does 7.7 m/s); it keeps the jets the solver makes at a step
+            // in a tall wall from growing.
+            max_speed: 8.0,
             ..Config::default()
         };
         let mut solver = Solver::new(grid, config);
@@ -393,7 +399,11 @@ impl Shore {
                 }
                 // Push points from the neighbour into the tile.
                 let dir = [-(di as f64), -(dj as f64)];
-                let toward = field.u[n] * dir[0] + field.v[n] * dir[1];
+                // No faster than a bore in this depth runs: the thin jets
+                // the solver makes along a wall into a step in it are not
+                // loads a real wall would see.
+                let fastest = MAX_FROUDE * (G * field.depth(n).max(0.0)).sqrt();
+                let toward = (field.u[n] * dir[0] + field.v[n] * dir[1]).min(fastest);
                 let (f_h, arm_h) = if h <= wall {
                     (0.5 * RHO_SEA * G * h * h, h / 3.0)
                 } else {
@@ -412,7 +422,7 @@ impl Shore {
                 }
                 pushes[k] = [(f_h + f_m) * dir[0], (f_h + f_m) * dir[1]];
                 moments[k] = f_h * arm_h + f_m * arm_m;
-                let speed = field.u[n].hypot(field.v[n]);
+                let speed = field.u[n].hypot(field.v[n]).min(fastest);
                 load.toe_speed = load.toe_speed.max(speed);
                 if toe_level.is_none_or(|(hh, _)| h > hh) {
                     toe_level = Some((h, field.surface[n]));

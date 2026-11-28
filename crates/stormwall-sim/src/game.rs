@@ -159,7 +159,7 @@ impl Game {
             town,
             bodies,
             owners,
-            stock: Materials::new(500, 260, 420, 160),
+            stock: Materials::new(500, 260, 420, 240),
             crews: 4,
             orders: VecDeque::new(),
             storm: Storm::nth(1, seed),
@@ -365,6 +365,10 @@ impl Game {
             self.town.new_storm();
             self.collapsed_before =
                 self.town.buildings.iter().filter(|b| b.collapsed()).count() as u32;
+            self.report = Some(Report {
+                storm: self.storm.number,
+                ..Report::default()
+            });
             self.phase = Phase::Storm { t: 0.0 };
         }
     }
@@ -413,10 +417,10 @@ impl Game {
             self.bodies.apply_obstacles(&mut self.shore);
             let storm = storm_t.map(|t| (&self.storm, t));
             let ev = self.shore.step(self.water_dt, storm);
-            self.events.extend(ev);
+            self.note(ev);
             self.drive(self.water_dt);
             let ev = self.bodies.step(&mut self.shore, self.water_dt);
-            self.events.extend(ev);
+            self.note(ev);
             self.sync_town();
             self.town.step(&self.shore, self.water_dt);
         }
@@ -509,11 +513,18 @@ impl Game {
             };
         }
         r.peak_level = r.peak_level.max(level);
-        for e in &self.events {
-            let ShoreEvent::Breach { kind, mode, .. } = *e;
-            if !r.breaches.contains(&(kind, mode)) || r.breaches.len() < 200 {
+    }
+
+    /// Takes the events of a step: kept for the view, and each breach
+    /// counted once in the storm's report.
+    fn note(&mut self, ev: Vec<ShoreEvent>) {
+        if !ev.is_empty() {
+            let r = self.report.get_or_insert_with(Report::default);
+            for e in &ev {
+                let ShoreEvent::Breach { kind, mode, .. } = *e;
                 r.breaches.push((kind, mode));
             }
+            self.events.extend(ev);
         }
     }
 
@@ -527,7 +538,7 @@ impl Game {
                 let (i, j) = (c % g.nx, c / g.nx);
                 if j > 0 {
                     let n = g.c(i, j - 1);
-                    if d[n] > 0.05 {
+                    if d[n] > 0.05 && self.shore.tiles[n].is_none() {
                         peak = peak.max(s[n]);
                     }
                 }
