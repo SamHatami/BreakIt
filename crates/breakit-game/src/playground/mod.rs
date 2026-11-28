@@ -559,6 +559,6 @@ mod tests {
             live.step(SIM_DT);
         }
         assert!(live.sim().position(3).iter().all(|v| v.is_finite()));
-        assert_eq!(live.reactions().len(), 2);
+        assert_eq!(live.reactions().len(), 4);
     }
 }

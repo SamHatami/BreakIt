@@ -1,4 +1,4 @@
-// Test sheet B-01: a short road bridge over a culvert.
+// Test sheet B-01: a full-size single-lane road bridge over a river gorge.
 //
 // Units: metres, newtons, kilograms, seconds. World is Y up; the lane runs
 // along X at y = 0.
@@ -6,49 +6,55 @@
     id: "traffic_bridge",
     sheet: "B-01",
     group: "Bridges",
-    title: "Culvert road bridge",
-    brief: "Build a road bridge over the gap between the two banks. Trucks drive across it: two dump trucks first, then a coil hauler carrying a steel coil.",
+    title: "River road bridge",
+    brief: "Build a road bridge across the river gorge: 15 m between the foundations on the two banks, at full size. Trucks drive across it: two tipper trucks first, then a coil hauler carrying a steel coil.",
     steps: [
-        "The road is the dashed line across the gap. Put nodes along it and join them: the road surface is laid on those nodes, and the wheels push down on them.",
+        "The road is the dashed line across the gap, 3.6 m wide. Put nodes along it and join them: the road surface is laid on those nodes, and the wheels push down on them.",
         "Keep road nodes no more than 1.5 m apart, from bank to bank, or a wheel drops through the gap.",
         "Rest the bridge on the six foundations at the edges of the banks. They are pins: they hold the bridge in place but let it turn.",
-        "Anything else is up to you, inside the orange box: a truss, an arch below the road, beams under it. The trucks are about 2.6 m wide over the tyres and the road is 2.7 m, so members above the road go at its edges.",
+        "The trucks need the road clear: nothing may stand on it up to 4.5 m above it. Trusses and arches go beside the road, beams and cross girders under it.",
     ],
     limits: (
-        volume: (min: (-3.5, -2.0, -1.5), max: (3.5, 3.0, 1.5)),
-        budget: Some(54000.0),
-        max_mass: Some(1200.0),
+        volume: (min: (-8.0, -3.5, -3.5), max: (8.0, 6.0, 3.5)),
+        budget: Some(400000.0),
+        max_mass: Some(5000.0),
         materials: Some([Steel, Timber]),
     ),
     anchors: [
-        (name: "W1", position: (-3.0, 0.0, -1.0), kind: Pinned),
-        (name: "W2", position: (-3.0, 0.0, 0.0), kind: Pinned),
-        (name: "W3", position: (-3.0, 0.0, 1.0), kind: Pinned),
-        (name: "E1", position: (3.0, 0.0, -1.0), kind: Pinned),
-        (name: "E2", position: (3.0, 0.0, 0.0), kind: Pinned),
-        (name: "E3", position: (3.0, 0.0, 1.0), kind: Pinned),
+        (name: "W1", position: (-7.5, 0.0, -2.25), kind: Pinned),
+        (name: "W2", position: (-7.5, 0.0, 0.0), kind: Pinned),
+        (name: "W3", position: (-7.5, 0.0, 2.25), kind: Pinned),
+        (name: "E1", position: (7.5, 0.0, -2.25), kind: Pinned),
+        (name: "E2", position: (7.5, 0.0, 0.0), kind: Pinned),
+        (name: "E3", position: (7.5, 0.0, 2.25), kind: Pinned),
     ],
     deck: Some((
-        from: (-3.0, 0.0, 0.0),
-        to: (3.0, 0.0, 0.0),
-        // 2.7 m of road: the trucks are 2.64 m over the tyres.
-        width: 1.35,
+        from: (-7.5, 0.0, 0.0),
+        to: (7.5, 0.0, 0.0),
+        // Nodes up to 2.5 m either side carry the road, so a truss each
+        // side just outside it does.
+        width: 2.5,
         height: 0.25,
         max_gap: 1.5,
+        // A 3.6 m single-lane road: the trucks are 2.6 m over the tyres.
+        road: Some(1.8),
+        // Headroom over the road, as on a real road bridge.
+        clearance: Some(4.5),
     )),
     events: [
         Convoy(
-            name: "Two dump trucks",
+            name: "Two tipper trucks",
             start: 0.5,
             speed: 4.0,
             count: 2,
             spacing: 9.0,
-            // 7.5 t: 30 kN front, 44 kN rear; axles as on the dump truck model.
-            axles: [(offset: 0.0, load: 30000.0), (offset: 2.52, load: 44000.0)],
+            // 12 t loaded: 40 kN front, 78 kN rear; axles as on the tipper
+            // model at full size.
+            axles: [(offset: 0.0, load: 40000.0), (offset: 2.52, load: 78000.0)],
         ),
         Convoy(
             name: "Loaded coil hauler",
-            start: 6.5,
+            start: 9.0,
             speed: 2.5,
             count: 1,
             spacing: 0.0,
@@ -61,19 +67,19 @@
             ],
         ),
     ],
-    duration: 12.5,
+    duration: 17.5,
     settle: 1.0,
     collapse: (displacement: 0.4, max_broken_fraction: 0.2),
     overload: Some((rate: 0.5, max_factor: 5.0, deck_per_metre: Some(20000.0))),
     objectives: [
         // Span / 300.
-        DeckDeflection(limit: 0.02),
+        DeckDeflection(limit: 0.05),
         NoBreaks,
         GracefulFailure(warning: 1.0),
     ],
     scoring: (
-        target_cost: 42000.0,
-        target_mass: 150.0,
+        target_cost: 280000.0,
+        target_mass: 2400.0,
         margin_band: (1.25, 2.0),
         weights: (cost: 0.35, mass: 0.15, margin: 0.25, objectives: 0.25),
         stars: (0.6, 0.85),

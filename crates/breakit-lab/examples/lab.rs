@@ -30,7 +30,7 @@ use breakit_lab::{
 
 /// (focus, distance, yaw, pitch, label)
 const VIEWS: [(Vec3, f32, f32, f32, &str); 10] = [
-    (Vec3::new(0.0, 0.8, 0.0), 13.0, 0.6, 0.32, "play"),
+    (Vec3::new(0.0, 1.0, 0.0), 24.0, 0.6, 0.32, "play"),
     (Vec3::new(0.0, 0.5, 0.0), 9.0, -0.5, 0.12, "low"),
     (Vec3::new(0.0, 0.0, 0.0), 30.0, 0.9, 0.45, "table"),
     (Vec3::new(0.0, 0.0, 0.0), 75.0, 0.5, 0.25, "wide"),
@@ -193,14 +193,21 @@ fn setup(
                 .with_scale(Vec3::new(1.0, len, 1.0)),
         ));
     };
-    for i in 0..6 {
-        let x = i as f32 - 3.0;
-        beam(Vec3::new(x, 0.0, 0.0), Vec3::new(x + 1.0, 0.0, 0.0));
-        beam(Vec3::new(x, 0.0, 0.0), Vec3::new(x + 0.5, 1.0, 0.0));
-        beam(Vec3::new(x + 0.5, 1.0, 0.0), Vec3::new(x + 1.0, 0.0, 0.0));
-        if i < 5 {
-            beam(Vec3::new(x + 0.5, 1.0, 0.0), Vec3::new(x + 1.5, 1.0, 0.0));
+    // B-01's 15 m road bridge: a pony truss each side of the road.
+    for z in [-2.25, 2.25] {
+        for i in 0..10 {
+            let x = -7.5 + 1.5 * i as f32;
+            beam(Vec3::new(x, 0.0, z), Vec3::new(x + 1.5, 0.0, z));
+            beam(Vec3::new(x, 0.0, z), Vec3::new(x + 0.75, 2.0, z));
+            beam(Vec3::new(x + 0.75, 2.0, z), Vec3::new(x + 1.5, 0.0, z));
+            if i < 9 {
+                beam(Vec3::new(x + 0.75, 2.0, z), Vec3::new(x + 2.25, 2.0, z));
+            }
         }
+    }
+    for i in 0..=10 {
+        let x = -7.5 + 1.5 * i as f32;
+        beam(Vec3::new(x, 0.0, -2.25), Vec3::new(x, 0.0, 2.25));
     }
 }
 

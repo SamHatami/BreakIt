@@ -158,30 +158,49 @@ pub struct Design {
 impl Design {
     /// A small starter truss so a new session has something to look at.
     pub fn starter_bridge() -> Self {
+        // B-01's road bridge at full size: a Warren pony truss either side
+        // of a 3.6 m road, 15 m between the bearings, with cross girders
+        // under the road and plan bracing.
         let mut d = Design::default();
-        let span = 6;
-        let mut bottom = Vec::new();
-        let mut top = Vec::new();
-        for i in 0..=span {
-            bottom.push(d.add_node(Vec3::new(i as f32 - span as f32 / 2.0, 0.0, 0.0)));
+        let (chord, web) = (
+            BeamKind::part("steel-tube-m"),
+            BeamKind::part("steel-tube-s"),
+        );
+        let mut bottoms = Vec::new();
+        for z in [-2.25, 2.25] {
+            let bottom: Vec<usize> = (0..=10)
+                .map(|i| d.add_node(Vec3::new(-7.5 + 1.5 * i as f32, 0.0, z)))
+                .collect();
+            let top: Vec<usize> = (0..10)
+                .map(|i| d.add_node(Vec3::new(-6.75 + 1.5 * i as f32, 2.0, z)))
+                .collect();
+            for w in bottom.windows(2) {
+                d.add_beam(w[0], w[1], chord);
+            }
+            for w in top.windows(2) {
+                d.add_beam(w[0], w[1], chord);
+            }
+            for (i, &t) in top.iter().enumerate() {
+                d.add_beam(bottom[i], t, web);
+                d.add_beam(t, bottom[i + 1], web);
+            }
+            d.set_support(bottom[0], Some(SupportKind::Pinned));
+            d.set_support(bottom[10], Some(SupportKind::Pinned));
+            for &n in &bottom[4..=6] {
+                d.loads[n] = Vec3::new(0.0, -STARTER_LOAD, 0.0);
+            }
+            bottoms.push(bottom);
         }
-        for i in 0..span {
-            top.push(d.add_node(Vec3::new(i as f32 + 0.5 - span as f32 / 2.0, 1.0, 0.0)));
+        let (l, r) = (bottoms[0].clone(), bottoms[1].clone());
+        for i in 0..=10 {
+            d.add_beam(l[i], r[i], web);
         }
-        for w in bottom.windows(2) {
-            d.add_beam(w[0], w[1], BeamKind::part("steel-tube-m"));
-        }
-        for w in top.windows(2) {
-            d.add_beam(w[0], w[1], BeamKind::part("steel-tube-m"));
-        }
-        for (i, &t) in top.iter().enumerate() {
-            d.add_beam(bottom[i], t, BeamKind::part("steel-tube-m"));
-            d.add_beam(t, bottom[i + 1], BeamKind::part("steel-tube-m"));
-        }
-        d.set_support(bottom[0], Some(SupportKind::Pinned));
-        d.set_support(bottom[span], Some(SupportKind::Pinned));
-        for &n in &bottom[2..=4] {
-            d.loads[n] = Vec3::new(0.0, -STARTER_LOAD, 0.0);
+        for i in 0..10 {
+            if i % 2 == 0 {
+                d.add_beam(l[i], r[i + 1], web);
+            } else {
+                d.add_beam(r[i], l[i + 1], web);
+            }
         }
         d
     }
@@ -434,11 +453,11 @@ mod tests {
         let s = d.to_structure();
         assert_eq!(s.nodes.len(), d.nodes.len());
         assert_eq!(s.members.len(), d.beams.len());
-        assert_eq!(s.supports.len(), 2);
+        assert_eq!(s.supports.len(), 4);
         let r = solve_static(&s, &d.node_loads()).expect("starter bridge is stable");
         assert_eq!(r.member_forces.len(), d.beams.len());
         // Midspan sags under the load.
-        let mid = 3;
+        let mid = 5;
         assert!(r.displacements[mid].y < 0.0);
     }
 

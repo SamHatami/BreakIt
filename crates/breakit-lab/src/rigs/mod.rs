@@ -93,7 +93,7 @@ impl Default for PaddleSetup {
         let flume = crate::table::Flume::default();
         Self {
             direction: Vec3::X,
-            rest: -PlayTable::default().size.x * 0.5 + 0.4,
+            rest: -PlayTable::new(crate::table::Flume::default()).size.x * 0.5 + 0.4,
             width: flume.width,
             bed: -flume.depth,
         }

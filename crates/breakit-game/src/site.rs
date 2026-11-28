@@ -54,14 +54,15 @@ impl Plugin for SitePlugin {
 
 /// Road width either side of the lane line is the deck's capture width,
 /// capped so a wide capture strip doesn't make a motorway.
-const MAX_HALF_WIDTH: f32 = 1.4;
+const MAX_HALF_WIDTH: f32 = 2.0;
 /// Road slab thickness, m.
 const SLAB: f32 = 0.12;
 /// The road surface sits this far above the deck nodes, about the top of a
 /// chord.
 const SLAB_LIFT: f32 = 0.04;
-/// Length of the approach road laid on each bank, m.
-const APPROACH: f32 = 5.0;
+/// Length of the approach road laid on each bank, m (cut at the table
+/// edge).
+const APPROACH: f32 = breakit_lab::Ravine::BANK;
 /// A deck stretch longer than this times its built length has torn.
 const TORN_STRETCH: f32 = 1.3;
 
@@ -187,7 +188,7 @@ fn lane_kind(def: &bs::Scenario) -> (&'static str, [f32; 4]) {
 }
 
 /// Anchors of one kind closer than this to a neighbour share a label.
-const LABEL_CLUSTER: f64 = 1.6;
+const LABEL_CLUSTER: f64 = 2.5;
 
 /// Anchors grouped for labels: same kind, chained by distance.
 fn anchor_groups(anchors: &[bs::Anchor]) -> Vec<Vec<usize>> {
@@ -332,6 +333,18 @@ fn spawn_site(
         let (a, b) = (v3(d.from), v3(d.to));
         let at = b + (b - a).normalize_or(Vec3::X) * 3.0;
         spawn_label(&mut commands, at + Vec3::Y * 0.3, what);
+        if let (Some((lo, hi)), Some(h)) = (d.clearance_box(), d.clearance) {
+            let top = Vec3::new((lo[0] + hi[0]) as f32 * 0.5, hi[1] as f32, hi[2] as f32);
+            spawn_label(
+                &mut commands,
+                top,
+                &format!(
+                    "Truck clearance: keep clear, {:.1} m wide, {:.1} m high",
+                    2.0 * d.road_half_width(),
+                    h
+                ),
+            );
+        }
     }
 
     // Equipment.
@@ -437,7 +450,7 @@ impl RoadLayout {
         self.start = a;
         self.length = (b - a).length();
         self.dir = (b - a).normalize_or(Vec3::X);
-        self.half_width = (d.width as f32).min(MAX_HALF_WIDTH);
+        self.half_width = (d.road_half_width() as f32).min(MAX_HALF_WIDTH);
         self.max_gap = d.max_gap as f32;
         if design.beams.is_empty() {
             return;
@@ -810,6 +823,14 @@ fn draw_lane_guide(
             gizmos.line(p0, p1, GAP);
             gizmos.line(p0 - side * 0.3, p1 - side * 0.3, GAP);
             gizmos.line(p0 + side * 0.3, p1 + side * 0.3, GAP);
+        }
+        // The space the trucks drive through, which must stay clear.
+        if let Some((lo, hi)) = def.deck.as_ref().and_then(|d| d.clearance_box()) {
+            let (lo, hi) = (v3(lo), v3(hi));
+            gizmos.cube(
+                Transform::from_translation((lo + hi) * 0.5).with_scale(hi - lo),
+                LANE_OK.with_alpha(0.7),
+            );
         }
     }
     for p in &def.payloads {

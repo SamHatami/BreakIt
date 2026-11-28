@@ -57,6 +57,12 @@ pub enum Violation {
     PayloadUnattached {
         payload: String,
     },
+    /// A member passes through the space the vehicles drive in.
+    BlocksRoad {
+        member: usize,
+        width: f64,
+        height: f64,
+    },
 }
 
 impl Violation {
@@ -68,6 +74,7 @@ impl Violation {
                 | Violation::NoDeck
                 | Violation::DeckGap { .. }
                 | Violation::PayloadUnattached { .. }
+                | Violation::BlocksRoad { .. }
         )
     }
 }
@@ -110,6 +117,10 @@ impl fmt::Display for Violation {
             Violation::PayloadUnattached { payload } => {
                 write!(f, "Nothing holds the {payload}: join each of its orange foot marks to the structure.")
             }
+            Violation::BlocksRoad { member, width, height } => write!(
+                f,
+                "Member {member} is in the trucks' way: keep the road clear {width:.1} m wide and {height:.1} m high."
+            ),
         }
     }
 }
@@ -188,6 +199,18 @@ pub fn check_limits(
             }),
             Some(_) => {}
         }
+        if let Some((lo, hi)) = spec.clearance_box() {
+            for (i, m) in s.members.iter().enumerate() {
+                let (a, b) = (s.nodes[m.a], s.nodes[m.b]);
+                if segment_enters_box([a.x, a.y, a.z], [b.x, b.y, b.z], lo, hi) {
+                    out.push(Violation::BlocksRoad {
+                        member: i,
+                        width: 2.0 * spec.road_half_width(),
+                        height: spec.clearance.unwrap_or_default(),
+                    });
+                }
+            }
+        }
     }
     for (p, n) in scenario.payloads.iter().zip(&binding.payload_feet) {
         if n.is_none() {
@@ -200,6 +223,33 @@ pub fn check_limits(
         out.retain(Violation::blocks_sandbox);
     }
     out
+}
+
+/// Whether the segment from `a` to `b` passes through the inside of the
+/// box (touching a face does not count): slab clipping.
+pub fn segment_enters_box(a: [f64; 3], b: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> bool {
+    const EPS: f64 = 1e-6;
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for k in 0..3 {
+        let d = b[k] - a[k];
+        let (l, h) = (lo[k] + EPS, hi[k] - EPS);
+        if d.abs() < 1e-12 {
+            if a[k] <= l || a[k] >= h {
+                return false;
+            }
+        } else {
+            let (mut u, mut v) = ((l - a[k]) / d, (h - a[k]) / d);
+            if u > v {
+                std::mem::swap(&mut u, &mut v);
+            }
+            t0 = t0.max(u);
+            t1 = t1.min(v);
+            if t0 >= t1 {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {

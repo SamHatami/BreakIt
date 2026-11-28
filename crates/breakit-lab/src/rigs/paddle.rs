@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn the_rails_cover_the_travel_and_stay_on_the_table() {
         let setup = PaddleSetup::default();
-        let half = crate::PlayTable::default().size * 0.5;
+        let half = crate::PlayTable::new(crate::table::Flume::default()).size * 0.5;
         let fixed = model(&setup).parts.pop().unwrap();
         assert!(fixed.role.is_none());
         let rail = &fixed.geom.bufs[&Mat::Stainless];
