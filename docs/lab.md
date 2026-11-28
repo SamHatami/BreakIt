@@ -4,7 +4,7 @@
 
 ## Scale: a full-size structure on a model table
 
-The solver works in SI units and the structure is full size: the starter bridge spans 15 m, and 15 world units. The fiction is that it is a 1:10 model on a large test table in a real hall. So the hall is drawn `LabSettings::model_scale` (10) times larger than its real size: a 60 m hall is 600 world units long, a 0.86 m high table stands 8.6 world units above the floor, and a 28 x 16 table is 2.8 x 1.6 m. Each table insert picks its size (`TableInsert::size`): the ravine for bridges is 44 x 26 (4.4 x 2.6 m), so a full-size road bridge and the trucks waiting on the banks fit; the others are 28 x 16. The rig park sits behind the largest table.
+The solver works in SI units and the structure is full size: the starter bridge spans 30 m, and 30 world units. The fiction is that it is a 1:10 model on a large test table in a real hall. So the hall is drawn `LabSettings::model_scale` (10) times larger than its real size: a 60 m hall is 600 world units long, a 0.86 m high table stands 8.6 world units above the floor, and a 28 x 16 table is 2.8 x 1.6 m. Each table insert picks its size (`TableInsert::size`): the ravine for bridges is 51 x 26 (5.1 x 2.6 m), so a full-size road bridge and the trucks waiting on the banks fit; the others are 28 x 16. The rig park sits behind the largest table.
 
 It was 1:20 until Sam's first playtest: the models read as tiny miniatures in a huge hall, and the depth of field (which scales with the model, see below) blurred much of the table. 1:10 makes the test models read twice as large against the hall.
 

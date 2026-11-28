@@ -13,7 +13,7 @@ generated from them:
 | Part | Key | Placed by | Becomes |
 | --- | --- | --- | --- |
 | Girder | B | two points | a straight beam cut into members of at most 1.5 m (`kit::PANEL`), so it carries a road and other parts can connect along it; clicks chain |
-| Truss | T | its two bottom ends | a Warren truss 2 m deep (`kit::TRUSS_DEPTH`) standing up in the vertical plane through them, panel points every 1.5 m or less, diagonals one standard size lighter (two steps down the family) |
+| Truss | T | its two bottom ends | a Warren truss standing up in the vertical plane through them, about an eighth of its length deep (`kit::truss_depth`: 2 m up to 16 m long, 3.75 m at 30 m, at most 4 m) with panels about 0.8 of its depth (`kit::truss_panel`: 1.5 to 3 m); diagonals one standard size lighter |
 | Road deck | R | two parts, one each side of the road | a cross girder between every pair of facing bottom connections and zig-zag plan bracing (lighter) |
 | Pier | P | foot, then top | one column |
 | Brace | V | two points | one lighter bar; clicks chain |

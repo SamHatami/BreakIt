@@ -193,20 +193,23 @@ fn setup(
                 .with_scale(Vec3::new(1.0, len, 1.0)),
         ));
     };
-    // B-01's 15 m road bridge: a pony truss each side of the road.
+    // B-01's 30 m road bridge: a pony truss each side of the road, 3.75 m
+    // deep with 3 m panels.
+    let (panel, depth) = (3.0, 3.75);
     for z in [-2.25, 2.25] {
         for i in 0..10 {
-            let x = -7.5 + 1.5 * i as f32;
-            beam(Vec3::new(x, 0.0, z), Vec3::new(x + 1.5, 0.0, z));
-            beam(Vec3::new(x, 0.0, z), Vec3::new(x + 0.75, 2.0, z));
-            beam(Vec3::new(x + 0.75, 2.0, z), Vec3::new(x + 1.5, 0.0, z));
+            let x = -15.0 + panel * i as f32;
+            let top = x + 0.5 * panel;
+            beam(Vec3::new(x, 0.0, z), Vec3::new(x + panel, 0.0, z));
+            beam(Vec3::new(x, 0.0, z), Vec3::new(top, depth, z));
+            beam(Vec3::new(top, depth, z), Vec3::new(x + panel, 0.0, z));
             if i < 9 {
-                beam(Vec3::new(x + 0.75, 2.0, z), Vec3::new(x + 2.25, 2.0, z));
+                beam(Vec3::new(top, depth, z), Vec3::new(top + panel, depth, z));
             }
         }
     }
     for i in 0..=10 {
-        let x = -7.5 + 1.5 * i as f32;
+        let x = -15.0 + panel * i as f32;
         beam(Vec3::new(x, 0.0, -2.25), Vec3::new(x, 0.0, 2.25));
     }
 }
@@ -421,7 +424,7 @@ fn run_rigs(demo: Res<Demo>, time: Res<Time>, mut rigs: ResMut<LabRigs>) {
             ];
             for (k, (name, axles)) in convoy.into_iter().enumerate() {
                 let speed = 2.5;
-                let front = (10.0 + speed * t - 11.0 * k as f32).rem_euclid(44.0) - 16.0;
+                let front = (10.0 + speed * t - 11.0 * k as f32).rem_euclid(53.0) - 24.0;
                 let braking = (4.0..7.0).contains(&front);
                 live.vehicles.push(VehicleDrive {
                     name: name.to_string(),

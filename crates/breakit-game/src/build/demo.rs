@@ -70,22 +70,23 @@ fn sheet() -> String {
 /// between them, then a truss selected as a whole.
 fn bridge_script() -> Vec<Step> {
     use Step::*;
+    const H: f32 = crate::design::ROAD_BRIDGE_HALF_SPAN;
     let v = Vec3::new;
-    let mut s = vec![Cam(0.62, 0.38, 27.0, 0.5), Wait(20)];
-    s.extend([SetShape(Shape::Truss), Hover(v(-7.5, 0.0, -2.25)), Wait(25)]);
+    let mut s = vec![Cam(0.62, 0.38, 46.0, 0.5), Wait(20)];
+    s.extend([SetShape(Shape::Truss), Hover(v(-H, 0.0, -2.25)), Wait(25)]);
     s.push(Shot("1-truss-start.png"));
-    s.extend([Click, Wait(8), Hover(v(7.5, 0.0, -2.25)), Wait(25)]);
+    s.extend([Click, Wait(8), Hover(v(H, 0.0, -2.25)), Wait(25)]);
     s.push(Shot("2-truss-preview.png"));
-    s.extend([Click, Wait(10), Hover(v(-7.5, 0.0, 2.25)), Wait(8), Click]);
-    s.extend([Wait(8), Hover(v(7.5, 0.0, 2.25)), Wait(8), Click, Wait(20)]);
+    s.extend([Click, Wait(10), Hover(v(-H, 0.0, 2.25)), Wait(8), Click]);
+    s.extend([Wait(8), Hover(v(H, 0.0, 2.25)), Wait(8), Click, Wait(20)]);
     s.push(Shot("3-two-trusses.png"));
     s.extend([SetShape(Shape::Deck), Hover(v(0.4, 0.0, -2.25)), Wait(8)]);
     s.extend([Click, Wait(8), Hover(v(0.4, 0.0, 2.25)), Wait(25)]);
     s.push(Shot("4-deck-sides.png"));
     s.extend([Click, Wait(25), Hover(v(0.0, 6.0, 6.0)), Wait(20)]);
     s.push(Shot("5-deck.png"));
-    s.extend([SetShape(Shape::Girder), Hover(v(0.0, 2.0, -2.25)), Wait(8)]);
-    s.extend([Click, Wait(8), Hover(v(2.0, 5.0, -6.0)), Wait(25)]);
+    s.extend([SetShape(Shape::Girder), Hover(v(0.8, 2.0, -2.25)), Wait(8)]);
+    s.extend([Click, Wait(8), Hover(v(2.0, 7.0, -8.0)), Wait(25)]);
     s.push(Shot("6-truss-selected.png"));
     s.push(Wait(20));
     s

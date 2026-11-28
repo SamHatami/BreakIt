@@ -364,10 +364,10 @@ pub struct Ravine {
 
 impl Default for Ravine {
     fn default() -> Self {
-        // B-01: a 15 m road bridge on foundations at x = +-7.5, half a
+        // B-01: a 30 m road bridge on foundations at x = +-15, half a
         // metre back from the bank edges. Real size, like the trucks.
         Self {
-            gap: 14.0,
+            gap: 29.0,
             depth: 3.6,
         }
     }
@@ -375,7 +375,7 @@ impl Default for Ravine {
 
 impl Ravine {
     /// Length of bank (and approach road) each side of the gap.
-    pub const BANK: f32 = 15.0;
+    pub const BANK: f32 = 11.0;
 }
 
 impl TableInsert for Ravine {
@@ -671,9 +671,9 @@ mod tests {
     fn ravine_leaves_the_starter_supports_on_the_banks() {
         let r = Ravine::default();
         // B-01's foundations and the starter bridge's bearings sit at
-        // x = +-7.5, and trucks need bank to stand on before the bridge.
-        assert!(r.gap * 0.5 < 7.5 - 0.2);
-        assert!(r.size().x * 0.5 - 7.5 > 10.0);
+        // x = +-15, and trucks need bank to stand on before the bridge.
+        assert!(r.gap * 0.5 < 15.0 - 0.2);
+        assert!(r.size().x * 0.5 - 15.0 > 10.0);
     }
 
     #[test]

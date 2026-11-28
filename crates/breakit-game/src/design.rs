@@ -21,6 +21,9 @@ pub fn catalog() -> &'static Catalog {
     CATALOG.get_or_init(Catalog::standard)
 }
 
+/// Half the span of B-01's road bridge, m: its bearings are at x = +-this.
+pub const ROAD_BRIDGE_HALF_SPAN: f32 = 15.0;
+
 /// What a beam is built from: a material, grade and real cross-section
 /// from the parts catalog. The joints inside the choice are the ones last
 /// picked; a beam's actual joints come from [`Design::joints`], which fills
@@ -102,12 +105,12 @@ impl BeamKind {
     }
 }
 
-/// Two standard sizes down the same family (diagonals, bracing), or the
+/// One standard size down the same family (diagonals, bracing), or the
 /// same member when there is nothing smaller.
 pub fn lighter(k: BeamKind) -> BeamKind {
     match catalog().family_of(&k.0) {
         Some((f, size, grade)) => {
-            let mut c = f.choice(size.saturating_sub(2), grade);
+            let mut c = f.choice(size.saturating_sub(1), grade);
             c.joints = k.0.joints;
             BeamKind(c)
         }
@@ -181,9 +184,9 @@ impl Design {
     /// A small starter truss so a new session has something to look at.
     pub fn starter_bridge() -> Self {
         let mut d = Design::default();
-        d.place_road_bridge(BeamKind::part("steel-tube-m"));
+        d.place_road_bridge(BeamKind::part("steel-tube-l"));
         for z in [-2.25, 2.25] {
-            for x in [-1.5, 0.0, 1.5] {
+            for x in [-3.0, 0.0, 3.0] {
                 if let Some(n) = d.node_at(Vec3::new(x, 0.0, z), 1e-3) {
                     d.loads[n] = Vec3::new(0.0, -STARTER_LOAD, 0.0);
                 }
@@ -193,7 +196,7 @@ impl Design {
     }
 
     /// B-01's road bridge from the kit, as a player builds it: a truss on
-    /// each side of the 3.6 m road from bank to bank (15 m between the
+    /// each side of the 3.6 m road from bank to bank (30 m between the
     /// bearings, z = -2.25 and 2.25) and a road deck between them. Main
     /// members are `kind`, diagonals and bracing a lighter size of it.
     pub fn place_road_bridge(&mut self, kind: BeamKind) {
@@ -205,8 +208,8 @@ impl Design {
         for z in [-2.25, 2.25] {
             let bars = crate::build::kit::bars(
                 Shape::Truss,
-                Vec3::new(-7.5, 0.0, z),
-                Vec3::new(7.5, 0.0, z),
+                Vec3::new(-ROAD_BRIDGE_HALF_SPAN, 0.0, z),
+                Vec3::new(ROAD_BRIDGE_HALF_SPAN, 0.0, z),
             );
             if let Some(id) = self.add_part(Shape::Truss, &bars, pick) {
                 sides.push(id);
@@ -214,7 +217,8 @@ impl Design {
         }
         for (i, sup) in self.supports.iter_mut().enumerate() {
             let p = self.nodes[i];
-            if sup.is_none() && p.y.abs() < 1e-3 && (p.x.abs() - 7.5).abs() < 1e-3 {
+            if sup.is_none() && p.y.abs() < 1e-3 && (p.x.abs() - ROAD_BRIDGE_HALF_SPAN).abs() < 1e-3
+            {
                 *sup = Some(SupportKind::Pinned);
             }
         }
@@ -625,8 +629,8 @@ mod tests {
         // Placing the same part twice adds nothing.
         let bars = crate::build::kit::bars(
             Shape::Truss,
-            Vec3::new(-7.5, 0.0, 2.25),
-            Vec3::new(7.5, 0.0, 2.25),
+            Vec3::new(-ROAD_BRIDGE_HALF_SPAN, 0.0, 2.25),
+            Vec3::new(ROAD_BRIDGE_HALF_SPAN, 0.0, 2.25),
         );
         assert!(d
             .add_part(Shape::Truss, &bars, |_| BeamKind::default())
