@@ -8,18 +8,53 @@ use breakit_scenario::{builtin, evaluate, CostModel, PlayMode};
 
 #[path = "../tests/common/mod.rs"]
 mod common;
-use common::{jetty, mast, platform, pontoon_bridge, sign_tower, warren};
+use common::{jetty, mast, platform, pontoon_bridge, road_bridge, sign_tower, warren};
 
 fn main() {
     let scenarios = builtin();
     let costs = CostModel::default();
     let cases: Vec<(&str, usize, Structure)> = vec![
-        ("starter warren 50x5", 0, warren(0.05, 0.005, 1.0)),
-        ("warren 40x4", 0, warren(0.04, 0.004, 1.0)),
-        ("warren 30x3", 0, warren(0.03, 0.003, 1.0)),
-        ("warren 25x2.5", 0, warren(0.025, 0.0025, 1.0)),
-        ("warren 20x2", 0, warren(0.02, 0.002, 1.0)),
-        ("warren 15x1.5", 0, warren(0.015, 0.0015, 1.0)),
+        (
+            "road 100x8/60x5 d3.75",
+            0,
+            road_bridge((0.1, 0.008), (0.06, 0.005), 3.75),
+        ),
+        (
+            "road 80x6/50x4 d3.75",
+            0,
+            road_bridge((0.08, 0.006), (0.05, 0.004), 3.75),
+        ),
+        (
+            "road 70x5/45x4 d3.75",
+            0,
+            road_bridge((0.07, 0.005), (0.045, 0.004), 3.75),
+        ),
+        (
+            "road 65x5/40x4 d3.75",
+            0,
+            road_bridge((0.065, 0.005), (0.04, 0.004), 3.75),
+        ),
+        (
+            "road 60x5/40x4 d3.75",
+            0,
+            road_bridge((0.06, 0.005), (0.04, 0.004), 3.75),
+        ),
+        (
+            "road 55x4/35x3 d3.75",
+            0,
+            road_bridge((0.055, 0.004), (0.035, 0.003), 3.75),
+        ),
+        (
+            "road 50x4/35x3 d3.75",
+            0,
+            road_bridge((0.05, 0.004), (0.035, 0.003), 3.75),
+        ),
+        (
+            "road 140x12/100x8 d3.75",
+            0,
+            road_bridge((0.14, 0.012), (0.1, 0.008), 3.75),
+        ),
+        ("centre warren 50x5", 0, warren(0.05, 0.005, 1.0)),
         ("mast 50x5 x3", 1, mast(0.05, 0.005, 3)),
         ("mast 40x4 x3", 1, mast(0.04, 0.004, 3)),
         ("mast 30x3 x3", 1, mast(0.03, 0.003, 3)),

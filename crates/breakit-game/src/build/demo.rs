@@ -1,7 +1,10 @@
 //! Scripted build-mode walk-through for headless checks and PR clips: set
-//! `BREAKIT_BUILD_CAPTURE=<dir>` and the game opens the tower sheet, builds
-//! a braced frame with the mouse (moving the cursor, clicking, holding
-//! Shift, right-clicking to cancel), saves a screenshot at each step and,
+//! `BREAKIT_BUILD_CAPTURE=<dir>` and the game opens the bridge sheet and
+//! builds the road bridge from the kit with the mouse (a truss on each
+//! bank to bank, then the road deck between them), or with
+//! `BREAKIT_BUILD_SHEET=Q-01` opens the tower sheet and builds a braced
+//! frame of girders (holding Shift, right-clicking to cancel). It saves a
+//! screenshot at each step and,
 //! with `BREAKIT_BUILD_CLIP=1`, every other frame into `<dir>/clip/` for
 //! `ffmpeg`. Then it exits.
 //!
@@ -15,6 +18,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::window::PrimaryWindow;
 
+use super::kit::Shape;
 use super::Tool;
 use crate::camera::OrbitCamera;
 use crate::flow::{Screen, UiAction};
@@ -53,7 +57,39 @@ enum Step {
     RightClick,
     Shift(bool),
     SetTool(Tool),
+    SetShape(Shape),
     Shot(&'static str),
+}
+
+/// The sheet the walk-through builds on.
+fn sheet() -> String {
+    std::env::var("BREAKIT_BUILD_SHEET").unwrap_or_else(|_| "B-01".into())
+}
+
+/// B-01 from the kit: two trusses from bank to bank, the road deck
+/// between them, then a truss selected as a whole.
+fn bridge_script() -> Vec<Step> {
+    use Step::*;
+    const H: f32 = crate::design::ROAD_BRIDGE_HALF_SPAN;
+    let v = Vec3::new;
+    let mut s = vec![Cam(0.62, 0.38, 46.0, 0.5), Wait(20)];
+    s.extend([SetShape(Shape::Truss), Hover(v(-H, 0.0, -2.25)), Wait(25)]);
+    s.push(Shot("1-truss-start.png"));
+    s.extend([Click, Wait(8), Hover(v(H, 0.0, -2.25)), Wait(25)]);
+    s.push(Shot("2-truss-preview.png"));
+    s.extend([Click, Wait(10), Hover(v(-H, 0.0, 2.25)), Wait(8), Click]);
+    s.extend([Wait(8), Hover(v(H, 0.0, 2.25)), Wait(8), Click, Wait(20)]);
+    s.push(Shot("3-two-trusses.png"));
+    s.extend([SetShape(Shape::Deck), Hover(v(0.4, 0.0, -2.25)), Wait(8)]);
+    s.extend([Click, Wait(8), Hover(v(0.4, 0.0, 2.25)), Wait(25)]);
+    s.push(Shot("4-deck-sides.png"));
+    s.extend([Click, Wait(25), Hover(v(0.0, 6.0, 6.0)), Wait(20)]);
+    s.push(Shot("5-deck.png"));
+    s.extend([SetShape(Shape::Girder), Hover(v(0.8, 2.0, -2.25)), Wait(8)]);
+    s.extend([Click, Wait(8), Hover(v(2.0, 7.0, -8.0)), Wait(25)]);
+    s.push(Shot("6-truss-selected.png"));
+    s.push(Wait(20));
+    s
 }
 
 fn script() -> Vec<Step> {
@@ -159,7 +195,11 @@ fn run_demo(
     camera: Single<(&Camera, &GlobalTransform, &mut OrbitCamera)>,
 ) {
     if run.steps.is_empty() {
-        run.steps = script();
+        run.steps = if sheet() == "B-01" {
+            bridge_script()
+        } else {
+            script()
+        };
     }
     run.frame += 1;
     if let Some(b) = run.release.take() {
@@ -169,7 +209,8 @@ fn run_demo(
     if !run.started {
         match run.frame {
             90 => {
-                let i = sheets.all.iter().position(|s| s.id == "Q-01").unwrap_or(0);
+                let id = sheet();
+                let i = sheets.all.iter().position(|s| s.id == id).unwrap_or(0);
                 actions.write(UiAction::SelectSheet(i));
             }
             100 => {
@@ -244,6 +285,9 @@ fn run_demo(
         }
         Step::SetTool(t) => {
             actions.write(UiAction::SetTool(t));
+        }
+        Step::SetShape(sh) => {
+            actions.write(UiAction::SetShape(sh));
         }
         Step::Shot(name) => {
             commands

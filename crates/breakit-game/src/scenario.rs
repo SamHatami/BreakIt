@@ -675,6 +675,7 @@ mod tests {
             SimConfig::default(),
         )
         .unwrap();
+        print!("{}", r.summary());
         assert!(r.passed);
         assert!(r.criteria.iter().any(|c| !c.bonus));
     }

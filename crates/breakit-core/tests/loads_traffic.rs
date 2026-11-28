@@ -98,6 +98,65 @@ fn lane_picks_nodes_along_line_in_order() {
 }
 
 #[test]
+fn wheels_run_on_the_road_between_two_trusses() {
+    // Two chords 4.5 m apart with cross girders between them, the road
+    // down the middle: the deck has no node on the lane line itself.
+    let (mat, sec) = (Material::steel(), Section::rect(0.2, 0.4));
+    let mut s = Structure::new();
+    let a = s.add_line(
+        Vec3::new(0.0, 0.0, -2.25),
+        Vec3::new(10.0, 0.0, -2.25),
+        10,
+        &mat,
+        &sec,
+    );
+    let b = s.add_line(
+        Vec3::new(0.0, 0.0, 2.25),
+        Vec3::new(10.0, 0.0, 2.25),
+        10,
+        &mat,
+        &sec,
+    );
+    for (&i, &j) in a.iter().zip(&b) {
+        s.add_member(i, j, mat.clone(), sec.clone());
+    }
+    let lane = LaneLine::strip(
+        Vec3::new(-5.0, 0.0, 0.0),
+        Vec3::new(15.0, 0.0, 0.0),
+        2.5,
+        0.25,
+    );
+    let truck = Vehicle::new(
+        "Dump truck",
+        0,
+        vec![Axle::new(0.0, 6000.0), Axle::new(3.0, 4000.0)],
+        Drive::parked(11.3),
+    );
+    let mut loads = LoadSet::new(vec![LoadCase::new(
+        "Traffic",
+        Window::new(0.0, None, 0.0),
+        LoadKind::Traffic(Traffic::new(vec![lane], vec![truck])),
+    )]);
+    let mut sim = DynamicSim::new(&s, quiet());
+    loads.apply(&s, &mut sim, DT);
+    let rig = &loads.rig_state(sim.time()).vehicles[0];
+    for w in &rig.wheels {
+        println!("wheel at {:?}", w.contact);
+        assert!(w.on_structure);
+        assert!(
+            w.contact.z.abs() < 1e-9,
+            "wheel off the road: {:?}",
+            w.contact
+        );
+        assert!(w.contact.y.abs() < 1e-6);
+    }
+    // The load goes onto both trusses alike.
+    let f = loads.forces();
+    let side = |ids: &[usize]| ids.iter().map(|&n| -f[n].y).sum::<f64>();
+    assert!(rel_err(side(&a), side(&b)) < 1e-9);
+}
+
+#[test]
 fn parked_vehicle_splits_axles_by_lever_rule() {
     let (s, ids) = beam();
     // Front axle at arc 11.3 (x = 6.3), rear 3 m behind (x = 3.3).

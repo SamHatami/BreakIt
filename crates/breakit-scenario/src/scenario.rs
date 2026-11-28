@@ -158,6 +158,52 @@ pub struct Deck {
     /// Largest gap between deck nodes along the lane (and at either end)
     /// before a wheel falls through, metres.
     pub max_gap: f64,
+    /// Half width of the road surface either side of the lane line,
+    /// metres. `None`: the capture `width`. Members that carry the road
+    /// from the side (trusses, arches, girders outside the kerb) stand
+    /// outside it, so `width` is usually wider than the road.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub road: Option<f64>,
+    /// Headroom the vehicles need over the whole road, metres above the
+    /// lane: no member may pass through the box `road` either side of the
+    /// lane and from just above the deck up to this height. `None`: no
+    /// clearance check (footbridges, decks nobody drives on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<f64>,
+}
+
+impl Deck {
+    /// Half width of the road surface.
+    pub fn road_half_width(&self) -> f64 {
+        self.road.unwrap_or(self.width)
+    }
+
+    /// The box vehicles drive through, as (min, max) corners, for a lane
+    /// along x or z. Starts [`Deck::CLEAR_ABOVE_DECK`] above the lane so
+    /// deck members and cross beams under the road are not in the way.
+    pub fn clearance_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let h = self.clearance?;
+        let w = self.road_half_width();
+        let (a, b) = (self.from, self.to);
+        let along_x = (b[0] - a[0]).abs() >= (b[2] - a[2]).abs();
+        let y0 = a[1].min(b[1]) + Self::CLEAR_ABOVE_DECK;
+        let y1 = a[1].max(b[1]) + h;
+        Some(if along_x {
+            (
+                [a[0].min(b[0]), y0, a[2] - w],
+                [a[0].max(b[0]), y1, a[2] + w],
+            )
+        } else {
+            (
+                [a[0] - w, y0, a[2].min(b[2])],
+                [a[0] + w, y1, a[2].max(b[2])],
+            )
+        })
+    }
+
+    /// How far above the lane the clearance box starts, metres: room for
+    /// the deck's own members and the road slab.
+    pub const CLEAR_ABOVE_DECK: f64 = 0.3;
 }
 
 /// Equipment the structure must carry: a tank, a pump skid, a rooftop unit.

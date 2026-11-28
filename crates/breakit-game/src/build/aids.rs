@@ -96,81 +96,113 @@ pub fn support_allowed(design: &Design, node: usize) -> bool {
 /// The two lines next to the cursor: what a click does here, and a detail.
 /// The flag marks a click that won't work.
 pub fn cursor_hint(tool: &BuildTool, design: &Design) -> Option<(String, String, bool)> {
-    let chain = tool.selected.and_then(|s| design.nodes.get(s).copied());
-    let len = |to: Vec3| chain.map(|c| c.distance(to));
     let coords = |p: Vec3| format!("x {:+.1}   y {:+.1}   z {:+.1} m", p.x, p.y, p.z);
     let s = |a: &str, b: String, fail: bool| Some((a.to_string(), b, fail));
     match tool.tool {
-        Tool::Draw => match tool.aim {
-            Aim::Node(h) if tool.selected == Some(h) => s(
-                "Chain starts here",
-                "click where the beam goes, right-click to stop".into(),
-                false,
-            ),
-            Aim::Node(h) => match len(design.nodes[h]) {
-                Some(l) => s(
-                    &format!("Connect  {l:.1} m beam"),
-                    "to this node".into(),
-                    false,
-                ),
-                None if design.is_locked(h) => s(
-                    "Payload point",
-                    "click to start a beam from it".into(),
-                    false,
-                ),
-                None => s(
-                    "Start from this node",
-                    "then click where the beam goes".into(),
-                    false,
-                ),
-            },
-            Aim::Anchor(a) => {
-                let kind = support_name(design.anchors[a].1);
-                match len(design.anchors[a].0) {
-                    Some(l) => s(
-                        &format!("Beam to foundation  {l:.1} m"),
-                        format!("the node there gets a {kind} support"),
+        Tool::Draw if tool.shape.joins_parts() => match tool.aim {
+            Aim::Beam(b) => {
+                let what = part_name(design, b);
+                match tool.deck_from {
+                    Some(f) if design.with_part(f).contains(&b) => s(
+                        "First side",
+                        "now click the part across the road".into(),
+                        false,
+                    ),
+                    Some(_) => s(
+                        &format!("Lay the deck to this {what}"),
+                        "cross girders and bracing between the two".into(),
                         false,
                     ),
                     None => s(
-                        "Foundation: start here",
-                        format!("a node here gets a {kind} support"),
+                        &format!("Deck from this {what}"),
+                        "then click the part across the road".into(),
                         false,
                     ),
                 }
             }
-            Aim::Beam(b) => s(
-                &format!("Select member {}", b + 1),
-                design.beams[b].kind.designation(),
-                false,
-            ),
-            Aim::Axis(_) | Aim::Grid if tool.outside => s(
-                "Outside the build area",
-                "nodes must stay inside the outlined box".into(),
-                true,
-            ),
-            Aim::Axis(axis) => {
-                let p = tool.cursor?;
-                s(
-                    &format!("Beam  {:.1} m  {}", len(p).unwrap_or(0.0), axis.label()),
-                    format!("{}   release Shift for the plane", coords(p)),
-                    false,
-                )
-            }
-            Aim::Grid => {
-                let p = tool.cursor?;
-                match len(p) {
-                    Some(l) if l < 1e-3 => None,
-                    Some(l) => s(
-                        &format!("Beam  {l:.1} m"),
-                        format!("{}   Shift: straight up or out", coords(p)),
-                        false,
-                    ),
-                    None => s("Place a node", coords(p), false),
-                }
-            }
-            Aim::None => None,
+            _ => None,
         },
+        Tool::Draw => {
+            let shape = tool.shape.label();
+            let from = tool.start;
+            let len = |to: Vec3| from.map(|c| c.distance(to));
+            match tool.aim {
+                Aim::Beam(b) if from.is_none() => s(
+                    &format!("Select this {}", part_name(design, b)),
+                    design.beams[b].kind.designation(),
+                    false,
+                ),
+                Aim::Node(h) => match len(design.nodes[h]) {
+                    Some(l) if l > 1e-3 => s(
+                        &format!("{shape} to this connection  {l:.1} m"),
+                        "it joins what is already there".into(),
+                        false,
+                    ),
+                    Some(_) => s(
+                        &format!("{shape} starts here"),
+                        "click where it ends, right-click to stop".into(),
+                        false,
+                    ),
+                    None if design.is_locked(h) => s(
+                        "Payload point",
+                        format!("click to start a {} here", shape.to_lowercase()),
+                        false,
+                    ),
+                    None => s(
+                        &format!("{shape} from this connection"),
+                        "then click where it ends".into(),
+                        false,
+                    ),
+                },
+                Aim::Anchor(a) => {
+                    let kind = support_name(design.anchors[a].1);
+                    match len(design.anchors[a].0) {
+                        Some(l) => s(
+                            &format!("{shape} to the foundation  {l:.1} m"),
+                            format!("it bears on it ({kind})"),
+                            false,
+                        ),
+                        None => s(
+                            &format!("{shape} from this foundation"),
+                            format!("it bears on it ({kind}); click where it ends"),
+                            false,
+                        ),
+                    }
+                }
+                Aim::Axis(_) | Aim::Grid if tool.outside => s(
+                    "Outside the build area",
+                    "parts must stay inside the outlined box".into(),
+                    true,
+                ),
+                Aim::Axis(_) | Aim::Grid => {
+                    let p = tool.cursor?;
+                    let axis = match tool.aim {
+                        Aim::Axis(a) => format!("  {}", a.label()),
+                        _ => String::new(),
+                    };
+                    match len(p) {
+                        Some(l) if l < 1e-3 => None,
+                        Some(l) => {
+                            let out = tool
+                                .preview(p)
+                                .iter()
+                                .any(|b| !tool.inside(b.a) || !tool.inside(b.b));
+                            s(
+                                &format!("{shape}  {l:.1} m{axis}"),
+                                if out {
+                                    "part of it would stick out of the build area".into()
+                                } else {
+                                    format!("{}   Shift: straight up or out", coords(p))
+                                },
+                                out,
+                            )
+                        }
+                        None => s(&format!("{shape} starts here"), coords(p), false),
+                    }
+                }
+                _ => None,
+            }
+        }
         Tool::Support => match tool.aim {
             Aim::Node(h) if design.is_locked(h) => {
                 s("Payload point", "the sheet sets its support".into(), true)
@@ -205,6 +237,14 @@ pub fn cursor_hint(tool: &BuildTool, design: &Design) -> Option<(String, String,
             _ => None,
         },
         Tool::Delete => match tool.aim {
+            Aim::Beam(b) => s(
+                &format!("Click: remove this {}", part_name(design, b)),
+                match design.with_part(b).len() {
+                    1 => design.beams[b].kind.designation(),
+                    n => format!("all {n} of its members"),
+                },
+                false,
+            ),
             Aim::Node(h) if design.is_locked(h) => {
                 s("Sheet node", "it can't be deleted".into(), true)
             }
@@ -217,11 +257,6 @@ pub fn cursor_hint(tool: &BuildTool, design: &Design) -> Option<(String, String,
                 };
                 s("Click: delete node", what, false)
             }
-            Aim::Beam(b) => s(
-                &format!("Click: delete member {}", b + 1),
-                design.beams[b].kind.designation(),
-                false,
-            ),
             _ => None,
         },
         Tool::Load => match tool.aim {
@@ -239,30 +274,46 @@ pub fn cursor_hint(tool: &BuildTool, design: &Design) -> Option<(String, String,
     }
 }
 
+/// What the player calls the part a member belongs to.
+pub fn part_name(design: &Design, beam: usize) -> String {
+    design
+        .shape_of(design.beams[beam].part)
+        .map(|sh| sh.label().to_lowercase())
+        .unwrap_or_else(|| "member".into())
+}
+
 /// The next step, shown under the scene.
 pub fn guide_text(tool: &BuildTool, design: &Design) -> String {
     let anchors = !design.anchors.is_empty();
     match tool.tool {
-        Tool::Draw if tool.selected.is_some() => "Click to add the next beam, or click a node to connect to it. \
-             Hold Shift to go straight up or out of the plane. Right-click to stop."
-            .into(),
-        Tool::Draw if design.beams.is_empty() && anchors => {
-            "Start at a yellow foundation: click it, then click where the next node goes. \
-             Each click adds a beam."
-                .into()
-        }
-        Tool::Draw if design.beams.is_empty() => {
-            "Click to place a node, then click again to add a beam from it.".into()
-        }
+        Tool::Draw if tool.shape.joins_parts() => match tool.deck_from {
+            Some(_) => "Now click the truss or girder on the other side of the road. \
+                        Right-click to start over."
+                .into(),
+            None => "Road deck: click a truss or girder on one side of the road, then the one \
+                     on the other side. Cross girders and bracing go between them."
+                .into(),
+        },
+        Tool::Draw if tool.start.is_some() => format!(
+            "Click where the {} ends: on a foundation, a connection of another part, or in \
+             space. Hold Shift to go straight up or out. Right-click to stop.",
+            tool.shape.label().to_lowercase()
+        ),
+        Tool::Draw if design.beams.is_empty() && anchors => format!(
+            "{} Start on a yellow foundation.",
+            tool.shape.hint()
+        ),
+        Tool::Draw if design.beams.is_empty() => tool.shape.hint().into(),
         Tool::Draw => match tool.selected_beam {
             Some(b) if b < design.beams.len() => format!(
-                "Member {} selected: change its part on the left, Del deletes it. \
+                "{} selected: change what it is made of on the left, Del removes it. \
                  Right-click to deselect.",
-                b + 1
+                capitalise(&part_name(design, b))
             ),
-            _ => "Click a node to build on from it. Right-drag to orbit: \
-                  the work plane turns to face you, so you can build in 3D."
-                .into(),
+            _ => format!(
+                "{} Parts join where their ends meet. Right-drag to orbit.",
+                tool.shape.hint()
+            ),
         },
         Tool::Support if anchors => {
             "Click a node on a foundation to cycle its support: pinned, fixed, none. \
@@ -274,6 +325,14 @@ pub fn guide_text(tool: &BuildTool, design: &Design) -> String {
                 .into()
         }
         t => format!("{} Right-click to go back to drawing.", t.hint()),
+    }
+}
+
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
     }
 }
 
@@ -408,42 +467,67 @@ fn draw_build_guides(
     let hover = if deleting { FAIL } else { HOVER };
 
     // The selected member, outlined over the scene.
-    if let Some(b) = tool.selected_beam.filter(|&b| b < design.beams.len()) {
-        let m = design.beams[b];
+    let selected = tool
+        .selected_beam
+        .filter(|&b| b < design.beams.len())
+        .map(|b| design.with_part(b))
+        .unwrap_or_default();
+    for &i in &selected {
+        let m = design.beams[i];
         member_box(
             &mut top,
             pos(m.a),
             pos(m.b),
-            outline_size(&design, b),
+            outline_size(&design, i),
             ACCENT,
         );
     }
     if let Some(b) = tool.hovered_beam.filter(|&b| b < design.beams.len()) {
-        if tool.selected_beam != Some(b) {
-            let m = design.beams[b];
-            member_box(
-                &mut top,
-                pos(m.a),
-                pos(m.b),
-                outline_size(&design, b),
-                hover,
-            );
+        for i in design.with_part(b) {
+            if !selected.contains(&i) {
+                let m = design.beams[i];
+                member_box(
+                    &mut top,
+                    pos(m.a),
+                    pos(m.b),
+                    outline_size(&design, i),
+                    hover,
+                );
+            }
         }
     }
 
-    // The chain's last node, and the beam the next click adds.
-    if let Some(s) = tool.selected.filter(|&s| s < design.nodes.len()) {
-        let p = pos(s);
+    // Where the part being placed starts, and the part the next click
+    // puts down, drawn as its members.
+    if let Some(p) = tool.start.filter(|_| tool.tool == Tool::Draw) {
         let r = px_size(cam, p, 11.0);
         top.sphere(Isometry3d::from_translation(p), r * 0.6, ACCENT);
         ring(&mut top, cam, p, r * 1.4, ACCENT);
-        if let Some(to) = tool.cursor.filter(|_| tool.tool == Tool::Draw) {
-            let bad = tool.outside || to.distance(p) < 1e-3;
-            top.line(p, to, if bad { FAIL } else { ACCENT });
+        if let Some(to) = tool.cursor {
+            let bars = tool.preview(to);
+            let bad = tool.outside
+                || to.distance(p) < 1e-3
+                || bars.iter().any(|b| !tool.inside(b.a) || !tool.inside(b.b));
+            for b in &bars {
+                top.line(b.a, b.b, if bad { FAIL } else { ACCENT });
+            }
             if let Aim::Axis(axis) = tool.aim {
                 let d = axis.dir() * 40.0;
                 thin.line(p - d, p + d, axis.color());
             }
+        }
+    }
+    // The first side of a road deck.
+    if let Some(f) = tool.deck_from.filter(|&f| f < design.beams.len()) {
+        for i in design.with_part(f) {
+            let m = design.beams[i];
+            member_box(
+                &mut top,
+                pos(m.a),
+                pos(m.b),
+                outline_size(&design, i),
+                ACCENT,
+            );
         }
     }
 
@@ -621,7 +705,7 @@ fn update_cursor_tag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::design::BeamKind;
+    use crate::design::{BeamKind, Shape};
 
     fn bridge() -> Design {
         let mut d = Design {
@@ -645,7 +729,7 @@ mod tests {
             ..Default::default()
         };
         let (head, detail, fail) = cursor_hint(&t, &d).unwrap();
-        assert!(head.contains("Foundation"));
+        assert!(head.contains("foundation"), "{head}");
         assert!(detail.contains("pinned"));
         assert!(!fail);
     }
@@ -655,7 +739,7 @@ mod tests {
         let mut d = bridge();
         let a = d.add_node(Vec3::new(-3.0, 0.0, 0.0));
         let t = BuildTool {
-            selected: Some(a),
+            start: Some(d.nodes[a]),
             aim: Aim::Grid,
             cursor: Some(Vec3::new(-3.0, 2.0, 0.0)),
             ..Default::default()
@@ -683,7 +767,7 @@ mod tests {
         let a = d.add_node(Vec3::new(-3.0, 0.0, 0.0));
         let b = d.add_beam(a, 0, BeamKind::default()).unwrap();
         let t = BuildTool {
-            selected: Some(0),
+            start: Some(Vec3::ZERO),
             ..Default::default()
         };
         assert!(guide_text(&t, &d).contains("Right-click to stop"));
@@ -691,6 +775,16 @@ mod tests {
             selected_beam: Some(b),
             ..Default::default()
         };
-        assert!(guide_text(&t, &d).contains("Member 1 selected"));
+        assert!(
+            guide_text(&t, &d).contains("Member selected"),
+            "{}",
+            guide_text(&t, &d)
+        );
+        // A road deck is laid between two parts.
+        let t = BuildTool {
+            shape: Shape::Deck,
+            ..Default::default()
+        };
+        assert!(guide_text(&t, &d).contains("other side"));
     }
 }

@@ -11,6 +11,7 @@ use super::theme::{ramp_band, Ink, Skin, Swatch, TextRole};
 use super::widgets::*;
 use super::{GameView, View, ViewKey};
 use crate::analysis::FrameState;
+use crate::build::kit::Shape;
 use crate::build::Tool;
 use crate::camera::OrbitCamera;
 use crate::design::{catalog, joint_class, Design};
@@ -584,49 +585,79 @@ fn bar_separator(p: &mut ChildSpawnerCommands) {
 pub fn build_tools(p: &mut ChildSpawnerCommands, v: &GameView) {
     p.spawn(panel(Node {
         padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
-        ..row(2.0)
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        ..default()
     }))
-    .with_children(|r| {
-        let mut tools = vec![Tool::Draw, Tool::Support, Tool::Delete];
-        if v.tool.loads_allowed {
-            tools.push(Tool::Load);
-        }
-        for t in tools {
+    .with_children(|c| {
+        // The parts the player places.
+        c.spawn(row(2.0)).with_children(|r| {
+            for sh in Shape::ALL {
+                tool_item(
+                    r,
+                    sh.label(),
+                    sh.key(),
+                    UiAction::SetShape(sh),
+                    v.tool.tool == Tool::Draw && v.tool.shape == sh,
+                    true,
+                );
+            }
+        });
+        c.spawn((
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(1.0),
+                ..default()
+            },
+            Skin::fill(Swatch::Rule).square(),
+        ));
+        c.spawn(row(2.0)).with_children(|r| {
+            // Supports come from the foundations; only a sheet without
+            // any needs the support tool.
+            let mut tools = vec![Tool::Delete];
+            if v.design.anchors.is_empty() {
+                tools.insert(0, Tool::Support);
+            }
+            if v.tool.loads_allowed {
+                tools.push(Tool::Load);
+            }
+            for t in tools {
+                tool_item(
+                    r,
+                    t.label(),
+                    t.key(),
+                    UiAction::SetTool(t),
+                    v.tool.tool == t,
+                    true,
+                );
+            }
+            bar_separator(r);
             tool_item(
                 r,
-                t.label(),
-                t.key(),
-                UiAction::SetTool(t),
-                v.tool.tool == t,
+                "Undo",
+                "Ctrl Z",
+                UiAction::Undo,
+                false,
+                v.history.can_undo(),
+            );
+            tool_item(
+                r,
+                "Redo",
+                "Ctrl Y",
+                UiAction::Redo,
+                false,
+                v.history.can_redo(),
+            );
+            bar_separator(r);
+            tool_item(
+                r,
+                &v.tool.plane_button(),
+                "Tab",
+                UiAction::CyclePlane,
+                false,
                 true,
             );
-        }
-        bar_separator(r);
-        tool_item(
-            r,
-            "Undo",
-            "Ctrl Z",
-            UiAction::Undo,
-            false,
-            v.history.can_undo(),
-        );
-        tool_item(
-            r,
-            "Redo",
-            "Ctrl Y",
-            UiAction::Redo,
-            false,
-            v.history.can_redo(),
-        );
-        bar_separator(r);
-        tool_item(
-            r,
-            &v.tool.plane_button(),
-            "Tab",
-            UiAction::CyclePlane,
-            false,
-            true,
-        );
+        });
     });
 }
 
@@ -742,7 +773,14 @@ pub fn build_inspector(p: &mut ChildSpawnerCommands, v: &GameView) {
                 h.spawn(part_icon(icon, 52.0));
             }
             h.spawn(column(3.0)).with_children(|t| {
-                t.spawn(caps(&format!("Member {}", i + 1), Swatch::Accent));
+                let what = match v.design.shape_of(beam.part) {
+                    Some(sh) => {
+                        let n = v.design.part_beams(beam.part).len();
+                        format!("{}, {n} members", sh.label())
+                    }
+                    None => format!("Member {}", i + 1),
+                };
+                t.spawn(caps(&what, Swatch::Accent));
                 t.spawn(text(kind.designation(), TextRole::Heading, Swatch::Ink));
                 t.spawn(text(
                     family
@@ -833,7 +871,12 @@ pub fn build_inspector(p: &mut ChildSpawnerCommands, v: &GameView) {
             height: Val::Px(8.0),
             ..default()
         });
-        kv_action(b, "Delete member", |_| {}, "Del", UiAction::DeleteSelected);
+        let remove = if beam.part != 0 {
+            "Remove part"
+        } else {
+            "Delete member"
+        };
+        kv_action(b, remove, |_| {}, "Del", UiAction::DeleteSelected);
     });
 }
 
@@ -1013,8 +1056,8 @@ pub fn build_drawer(p: &mut ChildSpawnerCommands, v: &GameView) {
             }
         });
         let note = match sel_beam {
-            Some(i) => format!("Click a part to change member {}", i + 1),
-            None => format!("Next beam: {}", current.designation()),
+            Some(_) => "Click a section to change the selected part".to_string(),
+            None => format!("Next part: {}", current.designation()),
         };
         d.spawn(text(note, TextRole::Label, Swatch::Muted));
     });
@@ -1025,7 +1068,7 @@ pub fn build_footer(p: &mut ChildSpawnerCommands, v: &GameView) {
     p.spawn(Node {
         align_items: AlignItems::Center,
         row_gap: Val::Px(4.0),
-        ..at(Some(0.0), None, Some(0.0), Some(104.0))
+        ..at(Some(0.0), None, Some(0.0), Some(158.0))
     })
     .with_children(|c| {
         let c = &mut c.spawn(panel(Node {

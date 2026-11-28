@@ -4,8 +4,8 @@
 //! phase and exits. One run is one (sheet, quality, water backend); a
 //! script loops over them (see `docs/perf.md`).
 //!
-//! - `BREAKIT_SHEET=<id>` the sheet (B-01 with a truss by default, F-01
-//!   with the capture jetty, anything else with the truss).
+//! - `BREAKIT_SHEET=<id>` the sheet (B-01 by default); the structure is the
+//!   capture's: the jetty on F-01, the kit road bridge anywhere else.
 //! - `BREAKIT_TRUSS=weak` a bare plank that breaks (a collapse with debris).
 //! - `BREAKIT_QUALITY=low|medium|high|ultra` the lab preset.
 //! - `BREAKIT_WATER=gpu` the water on the GPU.
@@ -233,13 +233,13 @@ fn script(
             advance(&mut run);
         }
         3 if waited >= 20 && *screen.get() == Screen::Build => {
-            let chord = BeamKind::part("steel-tube-m");
+            let chord = BeamKind::part("steel-tube-l");
             if sheet == "F-01" {
                 crate::capture::build_jetty(&mut design, chord);
             } else if std::env::var("BREAKIT_TRUSS").as_deref() == Ok("weak") {
                 crate::capture::build_plank(&mut design);
             } else {
-                crate::capture::build_truss(&mut design, chord, BeamKind::part("timber-joist"));
+                design.place_road_bridge(chord);
             }
             tool.selected_beam = None;
             advance(&mut run);

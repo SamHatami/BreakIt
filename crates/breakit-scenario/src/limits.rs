@@ -57,6 +57,12 @@ pub enum Violation {
     PayloadUnattached {
         payload: String,
     },
+    /// A member passes through the space the vehicles drive in.
+    BlocksRoad {
+        member: usize,
+        width: f64,
+        height: f64,
+    },
 }
 
 impl Violation {
@@ -68,6 +74,7 @@ impl Violation {
                 | Violation::NoDeck
                 | Violation::DeckGap { .. }
                 | Violation::PayloadUnattached { .. }
+                | Violation::BlocksRoad { .. }
         )
     }
 }
@@ -77,14 +84,14 @@ impl fmt::Display for Violation {
         match self {
             Violation::NoSupports => write!(f, "The structure is not supported anywhere."),
             Violation::OutOfVolume { node } => {
-                write!(f, "Node {node} is outside the build area.")
+                write!(f, "Connection {node} is outside the build area.")
             }
             Violation::SupportOffAnchor { node } => {
-                write!(f, "The support at node {node} is not on a foundation.")
+                write!(f, "The support at connection {node} is not on a foundation.")
             }
             Violation::AnchorTooWeak { node, anchor } => write!(
                 f,
-                "Foundation {anchor} only takes a pinned support, but node {node} is fixed."
+                "Foundation {anchor} only takes a pinned support, but connection {node} is fixed."
             ),
             Violation::OverBudget { cost, budget } => write!(
                 f,
@@ -101,15 +108,19 @@ impl fmt::Display for Violation {
             ),
             Violation::NoDeck => write!(
                 f,
-                "Nothing carries the road yet: put nodes on the dashed road line and join them."
+                "Nothing carries the road yet: lay a road deck or girders along the dashed road line."
             ),
             Violation::DeckGap { at, gap, max } => write!(
                 f,
-                "The road has a {gap:.1} m stretch with no node under it (red, {at:.1} m from its start). Add a node there: road nodes can be at most {max:.1} m apart."
+                "The road has a {gap:.1} m stretch with nothing under it (red, {at:.1} m from its start). Carry it there: the road needs a connection under it at least every {max:.1} m."
             ),
             Violation::PayloadUnattached { payload } => {
                 write!(f, "Nothing holds the {payload}: join each of its orange foot marks to the structure.")
             }
+            Violation::BlocksRoad { member, width, height } => write!(
+                f,
+                "Member {member} is in the trucks' way: keep the road clear {width:.1} m wide and {height:.1} m high."
+            ),
         }
     }
 }
@@ -181,12 +192,25 @@ pub fn check_limits(
     if let Some(spec) = &scenario.deck {
         match binding.largest_gap() {
             None => out.push(Violation::NoDeck),
-            Some((gap, at)) if gap > spec.max_gap => out.push(Violation::DeckGap {
+            // A millimetre of slack: positions come from f32 game maths.
+            Some((gap, at)) if gap > spec.max_gap + 1e-3 => out.push(Violation::DeckGap {
                 at,
                 gap,
                 max: spec.max_gap,
             }),
             Some(_) => {}
+        }
+        if let Some((lo, hi)) = spec.clearance_box() {
+            for (i, m) in s.members.iter().enumerate() {
+                let (a, b) = (s.nodes[m.a], s.nodes[m.b]);
+                if segment_enters_box([a.x, a.y, a.z], [b.x, b.y, b.z], lo, hi) {
+                    out.push(Violation::BlocksRoad {
+                        member: i,
+                        width: 2.0 * spec.road_half_width(),
+                        height: spec.clearance.unwrap_or_default(),
+                    });
+                }
+            }
         }
     }
     for (p, n) in scenario.payloads.iter().zip(&binding.payload_feet) {
@@ -200,6 +224,33 @@ pub fn check_limits(
         out.retain(Violation::blocks_sandbox);
     }
     out
+}
+
+/// Whether the segment from `a` to `b` passes through the inside of the
+/// box (touching a face does not count): slab clipping.
+pub fn segment_enters_box(a: [f64; 3], b: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> bool {
+    const EPS: f64 = 1e-6;
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for k in 0..3 {
+        let d = b[k] - a[k];
+        let (l, h) = (lo[k] + EPS, hi[k] - EPS);
+        if d.abs() < 1e-12 {
+            if a[k] <= l || a[k] >= h {
+                return false;
+            }
+        } else {
+            let (mut u, mut v) = ((l - a[k]) / d, (h - a[k]) / d);
+            if u > v {
+                std::mem::swap(&mut u, &mut v);
+            }
+            t0 = t0.max(u);
+            t1 = t1.min(v);
+            if t0 >= t1 {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {

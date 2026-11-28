@@ -8,7 +8,7 @@ How to time the game on a real GPU, and what one laptop measured.
 
 | Variable | Does |
 | --- | --- |
-| `BREAKIT_SHEET=F-01` | sheet (B-01 by default); F-01 builds the capture jetty, anything else the truss |
+| `BREAKIT_SHEET=F-01` | sheet (B-01 by default, with the kit road bridge the capture places); F-01 builds the capture jetty |
 | `BREAKIT_TRUSS=weak` | a bare plank that breaks: a collapse with debris |
 | `BREAKIT_QUALITY=low\|medium\|high\|ultra` | lab preset |
 | `BREAKIT_WATER=gpu` | water on the GPU |
@@ -22,7 +22,7 @@ Columns: frame ms (avg, p50, p95, p99, max), physics CPU ms, member visuals CPU 
 
 ## One laptop, 2026-11-28
 
-NVIDIA RTX A3000 12 GB Laptop (driver 621.14, Vulkan), i9-12900H, 32 GB, on mains power, 1920 x 1080, vsync off. Test phase, frame ms average / p95:
+NVIDIA RTX A3000 12 GB Laptop (driver 621.14, Vulkan), i9-12900H, 32 GB, on mains power, 1920 x 1080, vsync off, at commit db130e5 (B-01 was still the 6 m bridge with a hand-built Warren truss; the 30 m kit bridge that replaced it is not timed yet). Test phase, frame ms average / p95:
 
 | Preset | Bridge (trucks) | Collapse (plank) | Flume, CPU water | Flume, GPU water |
 | --- | --- | --- | --- | --- |
