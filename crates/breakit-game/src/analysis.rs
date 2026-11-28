@@ -347,6 +347,14 @@ fn stop_simulation(mut commands: Commands, mut state: ResMut<FrameState>) {
 /// game renders, catching up at most a few steps per frame.
 pub const SIM_DT: f64 = 1.0 / 60.0;
 
+/// CPU time a frame may spend catching up, s. The first step always runs;
+/// further steps only while the frame's physics has taken less than this.
+/// Past it the test plays slower than real time instead of piling the
+/// missed steps onto the next frame, which would make that frame slower
+/// still (on a laptop GPU at ultra, the flume went from 2.7 to 8 steps a
+/// frame that way).
+const CATCH_UP_BUDGET_S: f32 = 0.010;
+
 fn step_simulation(
     time: Res<Time>,
     clock: Res<SimClock>,
@@ -355,25 +363,38 @@ fn step_simulation(
     design: Res<Design>,
     mut state: ResMut<FrameState>,
     mut water: crate::water::WaterStep,
+    mut perf: ResMut<crate::perf::Perf>,
 ) {
     let Some(mut sim) = sim else { return };
+    let mut steps = 0;
+    let mut water_s = 0.0;
     let dt = if clock.paused {
         0.0
     } else {
         time.delta_secs_f64() * clock.speed as f64
     };
     *acc = (*acc + dt).min(8.0 * SIM_DT);
+    let started = std::time::Instant::now();
     while *acc >= SIM_DT {
+        if steps > 0 && started.elapsed().as_secs_f32() > CATCH_UP_BUDGET_S {
+            // Out of time: drop the backlog rather than carry it over.
+            *acc = acc.min(SIM_DT);
+            break;
+        }
         if sim.is_done() {
             *acc = 0.0;
             break;
         }
         if let Driver::Test(run) = &mut sim.driver {
+            let t = std::time::Instant::now();
             water.step(run, SIM_DT);
+            water_s += t.elapsed().as_secs_f32();
         }
         sim.step(SIM_DT);
+        steps += 1;
         *acc -= SIM_DT;
     }
+    perf.record_steps(steps, water_s * 1000.0);
 
     let s = sim.sim();
     for (i, p) in state.positions.iter_mut().enumerate() {

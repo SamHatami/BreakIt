@@ -142,7 +142,9 @@ impl LabQuality {
             },
             LabQuality::High => Look {
                 anti_alias: AntiAlias::Smaa,
-                ambient_occlusion: Some(Ao::High),
+                // Medium: High costs 0.5 ms more at 1080p on a laptop RTX
+                // A3000 for a difference that is hard to see (docs/perf.md).
+                ambient_occlusion: Some(Ao::Medium),
                 contact_shadows: true,
                 bloom: true,
                 dof: Some(DepthOfFieldMode::Bokeh),
@@ -150,7 +152,10 @@ impl LabQuality {
                 shadow_map: 2048,
                 cascades: 3,
                 lamp_lights: 20,
-                lamp_shadows: 4,
+                // Each shadowed lamp redraws the whole hall from the roof:
+                // about 1.2 ms on that laptop. The one over the table is
+                // the one whose shadows the player sees.
+                lamp_shadows: 1,
                 reflections: 128,
                 surface_detail: true,
             },
@@ -164,7 +169,7 @@ impl LabQuality {
                 shadow_map: 4096,
                 cascades: 4,
                 lamp_lights: 20,
-                lamp_shadows: 8,
+                lamp_shadows: 2,
                 reflections: 256,
                 surface_detail: true,
             },
@@ -270,8 +275,10 @@ pub(crate) fn light_hall(
     commands.insert_resource(DirectionalLightShadowMap {
         size: look.shadow_map,
     });
+    // Lamp (spot) shadows stop at 2048: at 4096 each cost 1.6 ms against
+    // 1.2, and they fall on the hall, which the depth of field softens.
     commands.insert_resource(PointLightShadowMap {
-        size: look.shadow_map,
+        size: look.shadow_map.min(2048),
     });
     // With reflections on, the environment map is the ambient light.
     *ambient = GlobalAmbientLight {

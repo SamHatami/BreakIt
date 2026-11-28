@@ -96,7 +96,7 @@ Two thirds of it is the pressure solve, and it is scalar code. `PressureSolver::
 - **What differs from the CPU reference.** The arithmetic is `f32`. The pressure system is relaxed by a fixed number of red-black over-relaxation sweeps (16, factor 1.6, warm-started from the last substep) because conjugate gradients with an incomplete Cholesky factor is a chain through every cell and does not run in parallel; `PressureSolver::RedBlack` is the same relaxation on the CPU and is what the GPU is tested against. The outflow limiter scales all faces from the state before it instead of cell after cell.
 - **The CPU solver is the mirror.** The state lives on the GPU. Each step copies it into a staging buffer that is mapped without waiting, and whatever has arrived is loaded into the CPU `Solver` (`Solver::load_state`). Foam, spray, `Field`, the loads on the structure and the renderer read that solver as before, one step late: at 60 Hz the water the structure feels and the water drawn are 17 ms behind the water computed. The substep is sized from the mirror with a 15 % margin for that. `GpuSolver::sync` waits for the GPU (tests, captures).
 - **What goes up each step.** Bed, sources, sponge and blockage (four floats per cell, twice), the paddle and the boundaries. A splash (`Solver::displace`) goes up as extra source over the step, so the state never has to come back down first. Edits that replace the state (`fill_to`, `set_surface`, `set_bed`, `set_velocity_x`; `Solver::revision` counts them) upload it whole and drop read-backs still in flight.
-- **Size.** Eight storage buffers of `(nx + 1)(nz + 1)` entries, 16 bytes each (the pressure 4). A substep is 9 dispatches plus two per sweep, 41 in all, each its own compute pass because each reads what the one before wrote.
+- **Size.** Eight storage buffers of `(nx + 1)(nz + 1)` entries, 16 bytes each (the pressure 4). A substep is 9 dispatches plus two per sweep, 41 in all, all in one compute pass: each dispatch in a pass is its own usage scope, so it still sees what the one before wrote. (One pass per dispatch cost about 5 ms of CPU a step on a laptop GPU, whatever the grid.)
 
 **Tolerance, not equality.** Different GPUs round differently (fused multiply-add, `pow`, `sqrt`), so nothing may depend on the water being the same bit for bit: tests compare within tolerances, and limits scored from water need a margin. Measured here on a software Vulkan adapter (`cargo test --release -p breakit-water-gpu`), GPU against the CPU with the same relaxation:
 
@@ -108,13 +108,23 @@ Two thirds of it is the pressure solve, and it is scalar code. `PressureSolver::
 
 The red-black relaxation itself differs from the conjugate-gradient reference by 0.3 mm rms and 1.7 mm at most in 0.6 m waves (CPU against CPU). The tests pass without checking anything where there is no adapter; CI installs Mesa's software Vulkan so they do run there.
 
-**In the game** the CPU is the default. F6 or `BREAKIT_WATER=gpu` steps the water on the GPU the game draws with (`WaterBackend`); the frame-time read-out (F3) says where the water runs and on what grid. The grid follows the backend the next time the water is set up (a running test keeps its grid and only changes where it is stepped).
+**In the game** the CPU is the default. F6 or `BREAKIT_WATER=gpu` steps the water on the GPU the game draws with (`WaterBackend`). The frame-time read-out (F3) says where the water runs and on what grid. The grid follows the backend the next time the water is set up (a running test keeps its grid and only changes where it is stepped).
 
-**Not timed on real hardware.** Everything here was built and checked on a software adapter, which says it is right and nothing about how fast it is. To find out: on the flume table, run a test with waves, open the read-out (F3) and compare the frame time with F6 off and on. Until someone has, the CPU stays the default.
+**Timed on a laptop GPU** (NVIDIA RTX A3000 Laptop, i9-12900H, Vulkan, 1920 x 1080, quality high, sheet F-01 with the capture jetty; `BREAKIT_PERF_RUN`, see `docs/perf.md`). CPU ms of the water per physics step, the same grid on both:
+
+| Cell | CPU water | GPU water, one pass per dispatch | GPU water, one pass |
+| --- | --- | --- | --- |
+| 20 cm | 2.9 | 5.0 | 0.85 |
+| 15 cm | 6.7 | 7.0 | 1.2 |
+| 10 cm | 19 to 28 | 7.5 | 2.4 |
+
+The GPU water adds about 2 ms of GPU time to the frame, which on a GPU-bound laptop shows as frame time: the 15 cm GPU grid runs at about the frame time of the 20 cm CPU grid, with a much smaller p95 (34 against 53 ms), and 10 cm on the GPU is 32 ms a frame against 90 ms or more on the CPU.
+
+**Why the CPU stays the default.** On a laptop the frame is bound by the GPU (on high, about 21 ms of the 27 ms is render passes), so the 2 ms the GPU water adds is frame time, while the CPU water fits in the CPU headroom. With the presets as they are (GPU grid one step finer), the GPU water is 1 to 3 ms slower per frame on low to high and 8 ms on ultra on the RTX A3000, and 4 ms slower on the integrated Iris Xe on high (71 against 68 ms). It takes 1.5 to 4 ms of CPU off a frame. It pays for itself on grids of 10 cm and finer, and on machines whose CPU, not GPU, is the limit. To make it the default everywhere, cut its GPU time first: about 80 tiny dispatches a step (16 sweeps of red-black relaxation) on a 4 000-cell grid are bound by dispatch latency, not arithmetic.
 
 ## Open
 
-- The GPU backend has not been timed on a GPU (see above). Foam, spray and the surface mesh are still built on the CPU from the mirror each step, which is what will limit grids much finer than 10 cm.
+- Foam, spray and the surface mesh are still built on the CPU from the mirror each step, which is what will limit grids much finer than 10 cm.
 - The flume's walls are infinitely high for the water: a crest higher than the table top does not spill over it.
 - Dropped equipment (scenario payloads) is not yet pushed by the water; `Field::column` and `WaterField::kinematics` are there for it.
 - Waves shorter than about three water depths do not travel in this model, so a splash stirs the water where it lands but sends out no rings; ripple rings would be a shader effect.
