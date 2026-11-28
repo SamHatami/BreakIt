@@ -214,7 +214,7 @@ fn faulty() -> bool {
 
 /// A Warren truss over sheet B-01's 6 m span: `chord` top and bottom,
 /// `web` diagonals.
-fn build_truss(d: &mut Design, chord: BeamKind, web: BeamKind) {
+pub(crate) fn build_truss(d: &mut Design, chord: BeamKind, web: BeamKind) {
     let bottom: Vec<usize> = (-3..=3)
         .map(|x| d.add_node(Vec3::new(x as f32, 0.0, 0.0)))
         .collect();
@@ -262,7 +262,7 @@ fn build_side_trusses(d: &mut Design, chord: BeamKind, web: BeamKind) {
 }
 
 /// A bare timber plank across the span, which breaks under the vehicles.
-fn build_plank(d: &mut Design) {
+pub(crate) fn build_plank(d: &mut Design) {
     let nodes: Vec<usize> = (-3..=3)
         .map(|x| d.add_node(Vec3::new(x as f32, 0.0, 0.0)))
         .collect();
@@ -273,7 +273,7 @@ fn build_plank(d: &mut Design) {
 
 /// A jetty for sheet F-01: four legs from the footings on the flume bed
 /// to a deck frame under the pump house's feet.
-fn build_jetty(d: &mut Design, kind: BeamKind) {
+pub(crate) fn build_jetty(d: &mut Design, kind: BeamKind) {
     let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let feet: Vec<usize> = corners
         .iter()

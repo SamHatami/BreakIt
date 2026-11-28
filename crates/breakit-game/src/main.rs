@@ -18,6 +18,7 @@ mod flow;
 mod guides;
 mod history;
 mod perf;
+mod perfrun;
 mod playground;
 mod release;
 mod render;
@@ -76,7 +77,7 @@ fn main() {
             sound::SoundPlugin,
             water::WaterPlugin,
         ))
-        .add_plugins(site::SitePlugin)
+        .add_plugins((site::SitePlugin, perfrun::PerfRunPlugin))
         .add_systems(Update, cycle_table.run_if(in_state(flow::Screen::Build)))
         .run();
 }

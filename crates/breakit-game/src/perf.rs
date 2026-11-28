@@ -43,10 +43,29 @@ pub struct Perf {
     samples: VecDeque<(f32, f32)>,
     physics_started: Option<Instant>,
     physics_ms: f32,
+    /// Physics steps and CPU ms of the water in them, last frame.
+    steps: u32,
+    water_ms: f32,
     since_log: f32,
 }
 
 impl Perf {
+    /// Physics steps taken last frame and the CPU ms the water took in them.
+    pub fn record_steps(&mut self, steps: u32, water_ms: f32) {
+        self.steps = steps;
+        self.water_ms = water_ms;
+    }
+
+    /// Physics steps last frame and the water's share of their CPU ms.
+    pub fn steps(&self) -> (u32, f32) {
+        (self.steps, self.water_ms)
+    }
+
+    /// CPU time of the last frame's physics step, ms.
+    pub fn physics_ms(&self) -> f32 {
+        self.physics_ms
+    }
+
     /// Average frame ms, worst frame ms, average physics ms.
     pub fn summary(&self) -> Option<(f32, f32, f32)> {
         if self.samples.is_empty() {

@@ -304,11 +304,14 @@ impl GpuSolver {
             (self.nx as u32 + 1).div_ceil(8),
             (self.nz as u32 + 1).div_ceil(8),
         );
-        // One pass per dispatch: each reads what the one before wrote.
+        // All dispatches in one pass. Each dispatch in a compute pass is its
+        // own usage scope, so wgpu still orders every dispatch after the
+        // writes of the one before; one pass per dispatch cost about 5 ms of
+        // CPU a step on a laptop RTX A3000 (docs/water.md).
+        let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        compute.set_bind_group(0, &self.bind, &[]);
         let mut run = |pass: Pass| {
-            let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
             compute.set_pipeline(&self.pipelines[pass as usize]);
-            compute.set_bind_group(0, &self.bind, &[]);
             compute.dispatch_workgroups(groups.0, groups.1, 1);
         };
         for _ in 0..substeps {
@@ -328,6 +331,7 @@ impl GpuSolver {
             run(Pass::Continuity);
             run(Pass::Commit);
         }
+        drop(compute);
         self.time += advanced;
         self.serial += 1;
         let slot = self.free_readback(device);
