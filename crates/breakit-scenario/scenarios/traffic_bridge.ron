@@ -9,10 +9,10 @@
     title: "River road bridge",
     brief: "Build a road bridge across the river gorge: 15 m between the foundations on the two banks, at full size. Trucks drive across it: two tipper trucks first, then a coil hauler carrying a steel coil.",
     steps: [
-        "The road is the dashed line across the gap, 3.6 m wide. Put nodes along it and join them: the road surface is laid on those nodes, and the wheels push down on them.",
-        "Keep road nodes no more than 1.5 m apart, from bank to bank, or a wheel drops through the gap.",
-        "Rest the bridge on the six foundations at the edges of the banks. They are pins: they hold the bridge in place but let it turn.",
-        "The trucks need the road clear: nothing may stand on it up to 4.5 m above it. Trusses and arches go beside the road, beams and cross girders under it.",
+        "Stand a truss (T) on each side of the road: click the foundation on one bank, then the one facing it on the other bank.",
+        "Lay the road deck (R) between them: click one truss, then the other. Cross girders under the road carry the wheels.",
+        "The road is 3.6 m wide and the trucks need 4.5 m of headroom over it: nothing may stand on the road, so trusses and arches go beside it, girders under it.",
+        "Pick what each part is made of on the left. Lighter costs less, but the trucks must get across.",
     ],
     limits: (
         volume: (min: (-8.0, -3.5, -3.5), max: (8.0, 6.0, 3.5)),

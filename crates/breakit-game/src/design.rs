@@ -13,6 +13,8 @@ use breakit_parts::{auto_joint, Catalog, JointSpec, MemberChoice};
 use breakit_render::breakit_mesh::{MaterialKind, MemberStyle, Profile};
 use breakit_scenario::{Bill, CostModel, JointClass};
 
+pub use crate::build::kit::{Bar, Role, Shape};
+
 /// The parts catalog shipped with the game (`breakit-parts`).
 pub fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
@@ -100,6 +102,19 @@ impl BeamKind {
     }
 }
 
+/// Two standard sizes down the same family (diagonals, bracing), or the
+/// same member when there is nothing smaller.
+pub fn lighter(k: BeamKind) -> BeamKind {
+    match catalog().family_of(&k.0) {
+        Some((f, size, grade)) => {
+            let mut c = f.choice(size.saturating_sub(2), grade);
+            c.joints = k.0.joints;
+            BeamKind(c)
+        }
+        None => k,
+    }
+}
+
 /// The scenario cost model's name for a joint type.
 pub fn joint_class(j: JointSpec) -> JointClass {
     match j {
@@ -120,6 +135,11 @@ pub struct Beam {
     /// Joint the player set at end a and end b; `None` adapts to the
     /// material and to what meets it at the node ([`auto_joint`]).
     pub joints: [Option<JointSpec>; 2],
+    /// The placed part this member belongs to (see [`Design::add_part`]);
+    /// 0 for a member added on its own.
+    pub part: u32,
+    /// What it does in its part, which picks its section.
+    pub role: Role,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +171,8 @@ pub struct Design {
     pub locked: Vec<bool>,
     /// The sheet's foundations: a node placed on one gets its support.
     pub anchors: Vec<(Vec3, SupportKind)>,
+    /// What each placed part is, by part id (ids from 1).
+    pub parts: Vec<(u32, Shape)>,
     /// Bumped on every edit so systems can react to changes cheaply.
     pub revision: u64,
 }
@@ -158,51 +180,48 @@ pub struct Design {
 impl Design {
     /// A small starter truss so a new session has something to look at.
     pub fn starter_bridge() -> Self {
-        // B-01's road bridge at full size: a Warren pony truss either side
-        // of a 3.6 m road, 15 m between the bearings, with cross girders
-        // under the road and plan bracing.
         let mut d = Design::default();
-        let (chord, web) = (
-            BeamKind::part("steel-tube-m"),
-            BeamKind::part("steel-tube-s"),
-        );
-        let mut bottoms = Vec::new();
+        d.place_road_bridge(BeamKind::part("steel-tube-m"));
         for z in [-2.25, 2.25] {
-            let bottom: Vec<usize> = (0..=10)
-                .map(|i| d.add_node(Vec3::new(-7.5 + 1.5 * i as f32, 0.0, z)))
-                .collect();
-            let top: Vec<usize> = (0..10)
-                .map(|i| d.add_node(Vec3::new(-6.75 + 1.5 * i as f32, 2.0, z)))
-                .collect();
-            for w in bottom.windows(2) {
-                d.add_beam(w[0], w[1], chord);
-            }
-            for w in top.windows(2) {
-                d.add_beam(w[0], w[1], chord);
-            }
-            for (i, &t) in top.iter().enumerate() {
-                d.add_beam(bottom[i], t, web);
-                d.add_beam(t, bottom[i + 1], web);
-            }
-            d.set_support(bottom[0], Some(SupportKind::Pinned));
-            d.set_support(bottom[10], Some(SupportKind::Pinned));
-            for &n in &bottom[4..=6] {
-                d.loads[n] = Vec3::new(0.0, -STARTER_LOAD, 0.0);
-            }
-            bottoms.push(bottom);
-        }
-        let (l, r) = (bottoms[0].clone(), bottoms[1].clone());
-        for i in 0..=10 {
-            d.add_beam(l[i], r[i], web);
-        }
-        for i in 0..10 {
-            if i % 2 == 0 {
-                d.add_beam(l[i], r[i + 1], web);
-            } else {
-                d.add_beam(r[i], l[i + 1], web);
+            for x in [-1.5, 0.0, 1.5] {
+                if let Some(n) = d.node_at(Vec3::new(x, 0.0, z), 1e-3) {
+                    d.loads[n] = Vec3::new(0.0, -STARTER_LOAD, 0.0);
+                }
             }
         }
         d
+    }
+
+    /// B-01's road bridge from the kit, as a player builds it: a truss on
+    /// each side of the 3.6 m road from bank to bank (15 m between the
+    /// bearings, z = -2.25 and 2.25) and a road deck between them. Main
+    /// members are `kind`, diagonals and bracing a lighter size of it.
+    pub fn place_road_bridge(&mut self, kind: BeamKind) {
+        let pick = |r: Role| match r {
+            Role::Main => kind,
+            _ => lighter(kind),
+        };
+        let mut sides = Vec::new();
+        for z in [-2.25, 2.25] {
+            let bars = crate::build::kit::bars(
+                Shape::Truss,
+                Vec3::new(-7.5, 0.0, z),
+                Vec3::new(7.5, 0.0, z),
+            );
+            if let Some(id) = self.add_part(Shape::Truss, &bars, pick) {
+                sides.push(id);
+            }
+        }
+        for (i, sup) in self.supports.iter_mut().enumerate() {
+            let p = self.nodes[i];
+            if sup.is_none() && p.y.abs() < 1e-3 && (p.x.abs() - 7.5).abs() < 1e-3 {
+                *sup = Some(SupportKind::Pinned);
+            }
+        }
+        if let [a, b] = sides[..] {
+            let bars = crate::build::kit::deck(&self.part_points(a), &self.part_points(b));
+            self.add_part(Shape::Deck, &bars, pick);
+        }
     }
 
     fn touch(&mut self) {
@@ -258,9 +277,127 @@ impl Design {
             b,
             kind,
             joints: [None; 2],
+            part: 0,
+            role: Role::Main,
         });
         self.touch();
         Some(self.beams.len() - 1)
+    }
+
+    /// Places a part: its bars become members, their ends nodes (joining
+    /// any node already there, so parts connect where they meet). `kind`
+    /// picks each member's section from its role. Returns the new part's
+    /// id, or `None` if every bar was already there.
+    pub fn add_part(
+        &mut self,
+        shape: Shape,
+        bars: &[Bar],
+        kind: impl Fn(Role) -> BeamKind,
+    ) -> Option<u32> {
+        let id = self.parts.iter().map(|p| p.0).max().unwrap_or(0) + 1;
+        let mut added = false;
+        for bar in bars {
+            let (a, b) = (self.add_node(bar.a), self.add_node(bar.b));
+            if let Some(m) = self.add_beam(a, b, kind(bar.role)) {
+                self.beams[m].part = id;
+                self.beams[m].role = bar.role;
+                added = true;
+            }
+        }
+        // Nodes made for bars that were all duplicates stay only if
+        // something uses them.
+        self.drop_loose_nodes();
+        if !added {
+            return None;
+        }
+        self.parts.push((id, shape));
+        self.touch();
+        Some(id)
+    }
+
+    /// What part `id` is.
+    pub fn shape_of(&self, id: u32) -> Option<Shape> {
+        self.parts.iter().find(|p| p.0 == id).map(|p| p.1)
+    }
+
+    /// The members of part `id` (none for 0).
+    pub fn part_beams(&self, id: u32) -> Vec<usize> {
+        if id == 0 {
+            return Vec::new();
+        }
+        (0..self.beams.len())
+            .filter(|&i| self.beams[i].part == id)
+            .collect()
+    }
+
+    /// The members selected with `beam`: its whole part, or just itself.
+    pub fn with_part(&self, beam: usize) -> Vec<usize> {
+        match self.beams.get(beam) {
+            Some(b) if b.part != 0 => self.part_beams(b.part),
+            Some(_) => vec![beam],
+            None => Vec::new(),
+        }
+    }
+
+    /// The connection points of part `id`.
+    pub fn part_points(&self, id: u32) -> Vec<Vec3> {
+        let mut out: Vec<Vec3> = Vec::new();
+        for i in self.part_beams(id) {
+            for n in [self.beams[i].a, self.beams[i].b] {
+                let p = self.nodes[n];
+                if !out.iter().any(|q| q.distance(p) < 1e-4) {
+                    out.push(p);
+                }
+            }
+        }
+        out
+    }
+
+    /// Removes the members of `beam`'s part (or just `beam`), and the
+    /// connections nothing else uses.
+    pub fn remove_part_of(&mut self, beam: usize) {
+        let mut gone = self.with_part(beam);
+        if gone.is_empty() {
+            return;
+        }
+        let id = self.beams[beam].part;
+        gone.sort_unstable();
+        for &i in gone.iter().rev() {
+            self.beams.remove(i);
+        }
+        self.parts.retain(|p| p.0 != id || id == 0);
+        self.drop_loose_nodes();
+        self.touch();
+    }
+
+    /// Removes nodes no member uses, except the sheet's locked ones and
+    /// loaded ones.
+    fn drop_loose_nodes(&mut self) {
+        let mut used = vec![false; self.nodes.len()];
+        for b in &self.beams {
+            used[b.a] = true;
+            used[b.b] = true;
+        }
+        for i in (0..self.nodes.len()).rev() {
+            if !used[i] && !self.locked[i] && self.loads[i] == Vec3::ZERO {
+                self.remove_node(i);
+            }
+        }
+    }
+
+    /// Sets the section of `beam`'s whole part from one choice: main
+    /// members get `kind`, light ones a lighter size of it, ties keep
+    /// theirs.
+    pub fn set_part_kind(&mut self, beam: usize, kind: BeamKind) {
+        for i in self.with_part(beam) {
+            let k = match self.beams[i].role {
+                Role::Main => kind,
+                Role::Light if self.beams[i].part != 0 => lighter(kind),
+                Role::Light => kind,
+                Role::Tie => continue,
+            };
+            self.set_beam_kind(i, k);
+        }
     }
 
     pub fn set_support(&mut self, node: usize, s: Option<SupportKind>) {
@@ -315,13 +452,6 @@ impl Design {
         }
         self.touch();
         true
-    }
-
-    pub fn remove_beam(&mut self, beam: usize) {
-        if beam < self.beams.len() {
-            self.beams.remove(beam);
-            self.touch();
-        }
     }
 
     pub fn set_beam_kind(&mut self, beam: usize, kind: BeamKind) {
@@ -459,6 +589,49 @@ mod tests {
         // Midspan sags under the load.
         let mid = 5;
         assert!(r.displacements[mid].y < 0.0);
+    }
+
+    #[test]
+    fn parts_join_where_they_meet_and_come_out_whole() {
+        let mut d = Design::default();
+        d.place_road_bridge(BeamKind::part("steel-tube-m"));
+        // Two trusses of 39 members and a deck of 11 cross girders and 10
+        // braces, sharing the trusses' bottom connections.
+        assert_eq!(d.parts.len(), 3);
+        assert_eq!(d.beams.len(), 2 * 39 + 21);
+        assert_eq!(d.nodes.len(), 2 * 21);
+        let deck = d.beams.iter().position(|b| b.part == 3).unwrap();
+        assert_eq!(d.with_part(deck).len(), 21);
+        // Diagonals are lighter than chords.
+        let truss = d.part_beams(1);
+        let light = truss
+            .iter()
+            .find(|&&i| d.beams[i].role == Role::Light)
+            .unwrap();
+        assert!(d.beams[*light].kind.mass_per_metre() < d.beams[truss[0]].kind.mass_per_metre());
+        // Changing the part changes all of it, keeping the web lighter.
+        d.set_part_kind(truss[0], BeamKind::part("steel-tube-l"));
+        let large = BeamKind::part("steel-tube-l");
+        for i in d.part_beams(1) {
+            let b = d.beams[i];
+            assert_eq!(b.kind == large, b.role == Role::Main);
+        }
+        // Removing the deck leaves the trusses and their connections.
+        d.remove_part_of(deck);
+        assert_eq!((d.beams.len(), d.nodes.len(), d.parts.len()), (78, 42, 2));
+        // Removing a truss takes its connections with it.
+        d.remove_part_of(0);
+        assert_eq!((d.beams.len(), d.nodes.len()), (39, 21));
+        // Placing the same part twice adds nothing.
+        let bars = crate::build::kit::bars(
+            Shape::Truss,
+            Vec3::new(-7.5, 0.0, 2.25),
+            Vec3::new(7.5, 0.0, 2.25),
+        );
+        assert!(d
+            .add_part(Shape::Truss, &bars, |_| BeamKind::default())
+            .is_none());
+        assert_eq!(d.nodes.len(), 21);
     }
 
     #[test]

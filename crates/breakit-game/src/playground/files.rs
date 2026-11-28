@@ -78,6 +78,8 @@ pub fn design_from(s: &SavedDesign) -> Design {
                 b: b.b,
                 kind: BeamKind(b.member),
                 joints: b.joints,
+                part: 0,
+                role: crate::design::Role::Main,
             })
             .collect(),
         supports,
@@ -140,7 +142,15 @@ mod tests {
         d.beams[0].joints[1] = Some(breakit_parts::JointSpec::Pinned);
         let back = design_from(&save_design(&d));
         assert_eq!(back.nodes, d.nodes);
-        assert_eq!(back.beams, d.beams);
+        // Members come back as members; which part they were placed as is
+        // not saved.
+        let plain = |d: &Design| -> Vec<_> {
+            d.beams
+                .iter()
+                .map(|b| (b.a, b.b, b.kind, b.joints))
+                .collect()
+        };
+        assert_eq!(plain(&back), plain(&d));
         assert_eq!(back.supports, d.supports);
         assert_eq!(back.loads, d.loads);
         let dir = std::env::temp_dir().join(format!("breakit-pg-{}", std::process::id()));
@@ -154,7 +164,7 @@ mod tests {
         let p = dir.join("slot9.ron");
         std::fs::write(&p, file.to_ron()).unwrap();
         let read = SavedPlayground::from_ron(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(design_from(&read.design).beams, d.beams);
+        assert_eq!(plain(&design_from(&read.design)), plain(&d));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

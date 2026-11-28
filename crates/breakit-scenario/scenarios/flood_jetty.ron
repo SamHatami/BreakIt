@@ -12,7 +12,7 @@
     brief: "A 3 t pump house has to stay up on a platform in the wave channel while a flood runs through it. Build the jetty that holds it.",
     steps: [
         "Stand legs on the four foundations on the floor of the channel, under the water.",
-        "Bring them up to the four orange foot marks 1 m above the table: the pump house stands on nodes there.",
+        "Bring them up to the four orange foot marks 1 m above the table: end a part at each one, the pump house stands on them.",
         "The flood current pushes on every leg in the water, then a 1.8 m wave runs down the channel and reaches the platform. Slim, braced legs catch less water.",
         "The pump house only rests on its feet: if the platform rocks or tilts, it slides off and the test fails.",
     ],

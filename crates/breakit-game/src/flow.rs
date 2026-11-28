@@ -7,6 +7,7 @@
 
 use bevy::prelude::*;
 
+use crate::build::kit::Shape;
 use crate::build::{BuildTool, Tool};
 use crate::design::{BeamKind, Design};
 use crate::history::History;
@@ -71,6 +72,8 @@ pub enum UiAction {
     ToggleControls,
     CloseOverlay,
     SetTool(Tool),
+    /// Pick what the place tool puts down.
+    SetShape(Shape),
     /// Use this member for the next beam and the selected one.
     SetMaterial(BeamKind),
     /// Palette tab n (keys 1-4): the first allowed part of that material.
@@ -327,7 +330,12 @@ pub fn keyboard_actions(
                 (K::Escape, UiAction::Back),
                 (K::F1, UiAction::ToggleBrief),
                 (K::Slash, UiAction::ToggleControls),
-                (K::KeyB, UiAction::SetTool(Tool::Draw)),
+                (K::KeyB, UiAction::SetShape(Shape::Girder)),
+                (K::KeyT, UiAction::SetShape(Shape::Truss)),
+                (K::KeyR, UiAction::SetShape(Shape::Deck)),
+                (K::KeyP, UiAction::SetShape(Shape::Pier)),
+                (K::KeyV, UiAction::SetShape(Shape::Brace)),
+                (K::KeyK, UiAction::SetShape(Shape::Cable)),
                 (K::KeyS, UiAction::SetTool(Tool::Support)),
                 (K::KeyX, UiAction::SetTool(Tool::Delete)),
                 (K::KeyL, UiAction::SetTool(Tool::Load)),

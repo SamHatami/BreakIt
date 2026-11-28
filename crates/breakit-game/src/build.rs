@@ -28,6 +28,7 @@
 pub mod aids;
 pub mod aim;
 mod demo;
+pub mod kit;
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
@@ -35,11 +36,12 @@ use bevy::window::PrimaryWindow;
 
 use crate::analysis::DeflectionScale;
 use crate::camera::OrbitCamera;
-use crate::design::{catalog, BeamKind, Design};
+use crate::design::{catalog, lighter, BeamKind, Design};
 use crate::flow::{FailurePins, Overlay, Screen, UiAction};
 use crate::history::History;
 use crate::scenario::{Scenario, Sheets};
 use crate::ui::pointer::Pointer;
+use kit::{Role, Shape};
 
 pub use aim::{snap, Axis, BuildPlane, PlaneMode};
 
@@ -138,6 +140,14 @@ impl Tool {
 #[derive(Resource, Debug, Default)]
 pub struct BuildTool {
     pub tool: Tool,
+    /// What the place tool (Draw) puts down.
+    pub shape: Shape,
+    /// Where the part being placed starts, after the first click.
+    pub start: Option<Vec3>,
+    /// First side of a road deck, picked as one of its members.
+    pub deck_from: Option<usize>,
+    /// The last click could not place a part, and why.
+    pub refused: Option<&'static str>,
     pub kind: BeamKind,
     /// The work plane in use this frame.
     pub plane: BuildPlane,
@@ -190,7 +200,18 @@ impl BuildTool {
         *self = BuildTool {
             loads_allowed: s.sandbox,
             allowed: s.allowed.clone(),
-            kind: s.allowed.first().copied().unwrap_or_default(),
+            // Main members start as the first part meant as a beam.
+            kind: s
+                .allowed
+                .iter()
+                .copied()
+                .find(|k| {
+                    catalog()
+                        .part_of(&k.0)
+                        .is_some_and(|p| p.role == breakit_parts::Role::Beam)
+                })
+                .or_else(|| s.allowed.first().copied())
+                .unwrap_or_default(),
             // Start the work plane on the first foundation, so the front
             // plane is the bridge's and the floor plane is its footing.
             base: central_anchor(s),
@@ -242,17 +263,43 @@ impl BuildTool {
         false
     }
 
-    /// Moves the work plane onto the chain's last node when that changes,
-    /// and works out its level.
-    fn follow_chain(&mut self, design: &Design, last: &mut Option<usize>) {
-        if self.selected != *last {
-            *last = self.selected;
-            if let Some(p) = self.selected.and_then(|s| design.nodes.get(s)) {
-                self.base = *p;
+    /// Moves the work plane onto the part's start when that changes, and
+    /// works out its level. `selected` follows the connection there, if
+    /// any.
+    fn follow_chain(&mut self, design: &Design, last: &mut Option<Vec3>) {
+        if self.start != *last {
+            *last = self.start;
+            if let Some(p) = self.start {
+                self.base = p;
                 self.offset = 0.0;
             }
         }
+        self.selected = self.start.and_then(|p| design.node_at(p, 1e-3));
         self.level = self.plane.level_of(self.base) + self.offset;
+    }
+
+    /// The member for a bar of a part, from its role and the chosen part.
+    pub fn kind_for(&self, role: Role) -> BeamKind {
+        match role {
+            Role::Main => self.kind,
+            Role::Light => lighter(self.kind),
+            Role::Tie => {
+                let rod = BeamKind::part("steel-rod");
+                if self.allows(rod) {
+                    rod
+                } else {
+                    self.kind
+                }
+            }
+        }
+    }
+
+    /// The bars the place tool would put down from the start to `to`.
+    pub fn preview(&self, to: Vec3) -> Vec<kit::Bar> {
+        match self.start {
+            Some(s) if self.tool == Tool::Draw => kit::bars(self.shape, s, to),
+            _ => Vec::new(),
+        }
     }
 
     /// Whether the sheet allows this member's material.
@@ -285,7 +332,9 @@ impl BuildTool {
     /// Ends the chain, else drops the selected beam. Returns whether there
     /// was anything to clear.
     pub fn deselect(&mut self) -> bool {
-        if self.selected.take().is_some() {
+        self.refused = None;
+        if self.start.take().is_some() | self.deck_from.take().is_some() {
+            self.selected = None;
             return true;
         }
         self.selected_beam.take().is_some()
@@ -326,7 +375,7 @@ fn update_cursor(
     pointer: Res<Pointer>,
     overlay: Res<Overlay>,
     mut tool: ResMut<BuildTool>,
-    mut last_chain: Local<Option<usize>>,
+    mut last_chain: Local<Option<Vec3>>,
 ) {
     let (camera, cam_tf) = *camera;
     let forward = *cam_tf.forward();
@@ -356,8 +405,13 @@ fn update_cursor(
         .map(|(i, _)| i)
     };
 
-    // An existing node under the cursor wins, wherever it is in 3D.
-    tool.hovered = nearest(&mut screen.iter().copied().enumerate(), PICK_RADIUS_PX);
+    // Deleting and laying a deck act on whole parts: aim at members.
+    let parts_only =
+        tool.tool == Tool::Delete || (tool.tool == Tool::Draw && tool.shape.joins_parts());
+    // An existing connection under the cursor wins, wherever it is in 3D.
+    if !parts_only {
+        tool.hovered = nearest(&mut screen.iter().copied().enumerate(), PICK_RADIUS_PX);
+    }
     if let Some(h) = tool.hovered {
         tool.aim = Aim::Node(h);
         tool.cursor = Some(design.nodes[h]);
@@ -370,14 +424,18 @@ fn update_cursor(
             .is_none()
             .then_some((i, to_screen(*p)))
     };
-    let anchor = nearest(
-        &mut design
-            .anchors
-            .iter()
-            .enumerate()
-            .filter_map(|e| free_anchor(&e)),
-        PICK_RADIUS_PX * 1.4,
-    );
+    let anchor = if parts_only {
+        None
+    } else {
+        nearest(
+            &mut design
+                .anchors
+                .iter()
+                .enumerate()
+                .filter_map(|e| free_anchor(&e)),
+            PICK_RADIUS_PX * 1.4,
+        )
+    };
     if let Some(a) = anchor {
         tool.aim = Aim::Anchor(a);
         tool.cursor = Some(design.anchors[a].0);
@@ -389,10 +447,7 @@ fn update_cursor(
     };
     let (origin, dir) = (ray.origin, *ray.direction);
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let chain = tool
-        .selected
-        .filter(|_| tool.tool == Tool::Draw)
-        .and_then(|s| design.nodes.get(s).copied());
+    let chain = tool.start.filter(|_| tool.tool == Tool::Draw);
 
     // Shift with a chain: slide along an axis through its last node, so
     // columns go straight up and beams straight out of the plane.
@@ -439,7 +494,7 @@ fn set_kind(design: &mut Design, tool: &mut BuildTool, k: BeamKind) {
     }
     tool.kind = k;
     if let Some(b) = tool.selected_beam {
-        design.set_beam_kind(b, k);
+        design.set_part_kind(b, k);
     }
 }
 
@@ -457,8 +512,13 @@ fn build_actions(
             UiAction::SetTool(t) => {
                 if t != Tool::Load || tool.loads_allowed {
                     tool.tool = t;
-                    tool.selected = None;
+                    tool.deselect();
                 }
+            }
+            UiAction::SetShape(sh) => {
+                tool.deselect();
+                tool.tool = Tool::Draw;
+                tool.shape = sh;
             }
             UiAction::SetMaterial(k) => set_kind(&mut design, &mut tool, k),
             UiAction::MaterialTab(n) => {
@@ -509,26 +569,26 @@ fn build_actions(
             }
             UiAction::DeleteSelected => {
                 if let Some(b) = tool.selected_beam.take() {
-                    design.remove_beam(b);
+                    design.remove_part_of(b);
                 } else if let Some(h) = tool.hovered {
                     delete_node(&mut design, &mut tool, h);
                 }
             }
             UiAction::Undo => {
                 history.undo(&mut design);
-                tool.selected = None;
+                tool.deselect();
                 tool.selected_beam = None;
             }
             UiAction::Redo => {
                 history.redo(&mut design);
-                tool.selected = None;
+                tool.deselect();
                 tool.selected_beam = None;
             }
             UiAction::Clear => {
                 let mut fresh = sheets.current().initial_design();
                 fresh.revision = design.revision + 1;
                 *design = fresh;
-                tool.selected = None;
+                tool.deselect();
                 tool.selected_beam = None;
             }
             UiAction::CyclePlane => {
@@ -595,33 +655,76 @@ fn build_clicks(
         return;
     }
     match tool.tool {
+        Tool::Draw if tool.shape.joins_parts() => {
+            // A road deck: pick one side, then the other.
+            let Aim::Beam(b) = tool.aim else {
+                if tool.aim == Aim::None {
+                    tool.deck_from = None;
+                }
+                return;
+            };
+            let side = |beam: usize| match design.beams[beam].part {
+                0 => {
+                    let m = design.beams[beam];
+                    vec![design.nodes[m.a], design.nodes[m.b]]
+                }
+                id => design.part_points(id),
+            };
+            match tool.deck_from.filter(|&f| f < design.beams.len()) {
+                Some(f) if design.with_part(f).contains(&b) => {}
+                Some(f) => {
+                    let bars = kit::deck(&side(f), &side(b));
+                    if bars.is_empty() {
+                        tool.refused = Some("those two don't face each other across a road");
+                    } else if let Some(id) = place(&mut design, &tool, Shape::Deck, &bars) {
+                        tool.selected_beam = design.part_beams(id).first().copied();
+                        tool.deck_from = None;
+                        tool.refused = None;
+                    }
+                }
+                None => {
+                    tool.deck_from = Some(b);
+                    tool.refused = None;
+                }
+            }
+        }
         Tool::Draw => {
-            if let Aim::Beam(b) = tool.aim {
-                tool.selected = None;
+            if let (Aim::Beam(b), None) = (tool.aim, tool.start) {
                 tool.selected_beam = Some(b);
                 return;
             }
-            let target = match (tool.aim, tool.cursor) {
-                (Aim::Node(h), _) => Some(h),
+            let at = match (tool.aim, tool.cursor) {
+                (Aim::Node(h), _) => Some(design.nodes[h]),
                 (Aim::None | Aim::Beam(_), _) | (_, None) => None,
-                (_, Some(p)) => Some(design.add_node(p)),
+                (_, Some(_)) if tool.outside => {
+                    tool.refused = Some("outside the build area");
+                    return;
+                }
+                (_, Some(p)) => Some(p),
             };
-            match target {
-                Some(t) => {
-                    if let Some(s) = tool.selected {
-                        if s != t {
-                            if let Some(b) = design.add_beam(s, t, tool.kind) {
-                                tool.selected_beam = Some(b);
-                            }
-                        }
+            match (tool.start, at) {
+                (None, Some(p)) => {
+                    tool.start = Some(p);
+                    tool.refused = None;
+                }
+                (Some(s), Some(p)) if s.distance(p) > 1e-3 => {
+                    let bars = kit::bars(tool.shape, s, p);
+                    if bars.iter().any(|b| !tool.inside(b.a) || !tool.inside(b.b)) {
+                        tool.refused = Some("part of it would stick out of the build area");
+                        return;
                     }
-                    tool.selected = Some(t);
+                    if let Some(id) = place(&mut design, &tool, tool.shape, &bars) {
+                        tool.selected_beam = design.part_beams(id).first().copied();
+                    }
+                    tool.refused = None;
+                    // Girders and braces carry on from where they ended.
+                    tool.start = matches!(tool.shape, Shape::Girder | Shape::Brace).then_some(p);
                 }
-                // A click on nothing ends the chain.
-                None if tool.aim == Aim::None => {
-                    tool.selected = None;
+                // A click on nothing stops placing.
+                (_, None) if tool.aim == Aim::None => {
+                    tool.start = None;
                 }
-                None => {}
+                _ => {}
             }
         }
         Tool::Support => match (tool.aim, tool.cursor) {
@@ -634,13 +737,13 @@ fn build_clicks(
             _ => {}
         },
         Tool::Delete => {
-            if let Some(h) = tool.hovered {
+            if let Some(b) = tool.hovered_beam {
+                design.remove_part_of(b);
+                tool.selected_beam = None;
+            } else if let Some(h) = tool.hovered {
                 let mut t = std::mem::take(&mut *tool);
                 delete_node(&mut design, &mut t, h);
                 *tool = t;
-            } else if let Some(b) = tool.hovered_beam {
-                design.remove_beam(b);
-                tool.selected_beam = None;
             }
         }
         Tool::Load => {
@@ -652,6 +755,12 @@ fn build_clicks(
     if tool.selected_beam.is_some_and(|b| b >= design.beams.len()) {
         tool.selected_beam = None;
     }
+}
+
+/// Puts a part into the design with the members the tool's choice gives
+/// each role.
+fn place(design: &mut Design, tool: &BuildTool, shape: Shape, bars: &[kit::Bar]) -> Option<u32> {
+    design.add_part(shape, bars, |r| tool.kind_for(r))
 }
 
 fn observe_history(
@@ -713,6 +822,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_kit_places_parts_by_their_ends() {
+        let mut t = BuildTool::default();
+        assert_eq!(t.tool, Tool::Draw);
+        t.shape = Shape::Truss;
+        assert!(
+            t.preview(Vec3::X * 6.0).is_empty(),
+            "nothing before the first click"
+        );
+        t.start = Some(Vec3::ZERO);
+        assert_eq!(t.preview(Vec3::X * 6.0).len(), 4 + 3 + 8);
+        // Diagonals are lighter than chords, cables are tie rods.
+        assert!(t.kind_for(Role::Light).mass_per_metre() < t.kind_for(Role::Main).mass_per_metre());
+        t.allowed = vec![BeamKind::part("steel-tube-m")];
+        assert_eq!(t.kind_for(Role::Tie), BeamKind::part("steel-rod"));
+        t.allowed = vec![BeamKind::part("timber-joist")];
+        assert_eq!(t.kind_for(Role::Tie), t.kind);
+    }
+
+    #[test]
     fn segment_distance_clamps_to_the_ends() {
         let (a, b) = (Vec2::ZERO, Vec2::new(10.0, 0.0));
         assert_eq!(segment_distance(Vec2::new(5.0, 3.0), a, b), 3.0);
@@ -722,7 +850,7 @@ mod tests {
     #[test]
     fn escape_ends_the_chain_before_dropping_the_beam() {
         let mut t = BuildTool {
-            selected: Some(1),
+            start: Some(Vec3::X),
             selected_beam: Some(0),
             ..Default::default()
         };
@@ -736,12 +864,12 @@ mod tests {
     fn right_click_cancels_chain_then_selection_then_tool() {
         let mut t = BuildTool {
             tool: Tool::Support,
-            selected: Some(2),
+            start: Some(Vec3::Y),
             selected_beam: Some(1),
             ..Default::default()
         };
         assert!(t.cancel());
-        assert_eq!((t.selected, t.selected_beam), (None, Some(1)));
+        assert_eq!((t.start, t.selected_beam), (None, Some(1)));
         assert!(t.cancel());
         assert_eq!(t.selected_beam, None);
         assert_eq!(t.tool, Tool::Support);
@@ -762,14 +890,15 @@ mod tests {
         let mut last = None;
         t.follow_chain(&d, &mut last);
         assert_eq!(t.level, 0.5);
-        t.selected = Some(a);
+        t.start = Some(d.nodes[a]);
         t.follow_chain(&d, &mut last);
         assert_eq!((t.base, t.level), (d.nodes[a], 3.0));
+        assert_eq!(t.selected, Some(a));
         t.plane = BuildPlane::Ground;
         t.follow_chain(&d, &mut last);
         assert_eq!(t.level, 2.0);
         // The plane stays where the chain ended.
-        t.selected = None;
+        t.start = None;
         t.follow_chain(&d, &mut last);
         assert_eq!(t.level, 2.0);
     }

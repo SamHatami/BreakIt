@@ -99,7 +99,13 @@ fn feed_renderer(
     // (`build::aids`) tell selection from hover.
     let mut highlighted: Vec<usize> = Vec::new();
     if !simulating {
-        highlighted.extend(tool.selected_beam.filter(|&b| b < design.beams.len()));
+        // A selected or hovered member lights up its whole part.
+        if let Some(b) = tool.selected_beam.filter(|&b| b < design.beams.len()) {
+            highlighted.extend(design.with_part(b));
+        }
+        if let Some(f) = tool.deck_from.filter(|&b| b < design.beams.len()) {
+            highlighted.extend(design.with_part(f));
+        }
         match (tool.hovered, tool.hovered_beam) {
             (Some(h), _) => highlighted.extend(
                 design
@@ -109,7 +115,7 @@ fn feed_renderer(
                     .filter(|(_, b)| b.a == h || b.b == h)
                     .map(|(i, _)| i),
             ),
-            (None, Some(b)) => highlighted.push(b),
+            (None, Some(b)) => highlighted.extend(design.with_part(b)),
             _ => {}
         }
         highlighted.sort_unstable();

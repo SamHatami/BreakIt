@@ -84,14 +84,14 @@ impl fmt::Display for Violation {
         match self {
             Violation::NoSupports => write!(f, "The structure is not supported anywhere."),
             Violation::OutOfVolume { node } => {
-                write!(f, "Node {node} is outside the build area.")
+                write!(f, "Connection {node} is outside the build area.")
             }
             Violation::SupportOffAnchor { node } => {
-                write!(f, "The support at node {node} is not on a foundation.")
+                write!(f, "The support at connection {node} is not on a foundation.")
             }
             Violation::AnchorTooWeak { node, anchor } => write!(
                 f,
-                "Foundation {anchor} only takes a pinned support, but node {node} is fixed."
+                "Foundation {anchor} only takes a pinned support, but connection {node} is fixed."
             ),
             Violation::OverBudget { cost, budget } => write!(
                 f,
@@ -108,11 +108,11 @@ impl fmt::Display for Violation {
             ),
             Violation::NoDeck => write!(
                 f,
-                "Nothing carries the road yet: put nodes on the dashed road line and join them."
+                "Nothing carries the road yet: lay a road deck or girders along the dashed road line."
             ),
             Violation::DeckGap { at, gap, max } => write!(
                 f,
-                "The road has a {gap:.1} m stretch with no node under it (red, {at:.1} m from its start). Add a node there: road nodes can be at most {max:.1} m apart."
+                "The road has a {gap:.1} m stretch with nothing under it (red, {at:.1} m from its start). Carry it there: the road needs a connection under it at least every {max:.1} m."
             ),
             Violation::PayloadUnattached { payload } => {
                 write!(f, "Nothing holds the {payload}: join each of its orange foot marks to the structure.")
@@ -192,7 +192,8 @@ pub fn check_limits(
     if let Some(spec) = &scenario.deck {
         match binding.largest_gap() {
             None => out.push(Violation::NoDeck),
-            Some((gap, at)) if gap > spec.max_gap => out.push(Violation::DeckGap {
+            // A millimetre of slack: positions come from f32 game maths.
+            Some((gap, at)) if gap > spec.max_gap + 1e-3 => out.push(Violation::DeckGap {
                 at,
                 gap,
                 max: spec.max_gap,

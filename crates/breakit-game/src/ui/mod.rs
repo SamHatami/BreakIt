@@ -136,8 +136,9 @@ impl View {
             View::BuildSheet => hud::build_sheet_key(v),
             View::BuildReadouts => hud::readouts_key(v),
             View::BuildTools => format!(
-                "{:?} {:?} {:?} {} {} {}",
+                "{:?} {:?} {:?} {:?} {} {} {}",
                 v.tool.tool,
+                v.tool.shape,
                 v.tool.plane,
                 v.tool.plane_mode,
                 v.tool.loads_allowed,
