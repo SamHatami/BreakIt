@@ -6,6 +6,7 @@
 
 pub mod coast;
 pub mod game;
+pub mod kit;
 pub mod noise;
 pub mod parts;
 pub mod shore;
@@ -13,7 +14,7 @@ pub mod storm;
 pub mod town;
 pub mod walls;
 
-pub use coast::{Coast, Ground};
+pub use coast::{Coast, Ground, Harbour};
 pub use game::{Game, Order, Phase, Plan, Report, Work};
 pub use shore::{Shore, ShoreEvent, Tile};
 pub use storm::Storm;

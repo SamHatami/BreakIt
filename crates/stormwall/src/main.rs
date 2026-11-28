@@ -13,11 +13,13 @@ mod build;
 mod camera;
 mod capture;
 mod hud;
+mod kitmesh;
 mod palette;
 mod sea;
 mod shapes;
 mod sim;
 mod terrain;
+mod townview;
 mod wallview;
 
 use bevy::prelude::*;
@@ -49,6 +51,7 @@ fn main() {
             sea::SeaPlugin,
             sim::SimPlugin,
             terrain::TerrainPlugin,
+            townview::TownViewPlugin,
             wallview::WallViewPlugin,
         ))
         .run();

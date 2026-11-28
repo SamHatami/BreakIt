@@ -2,7 +2,8 @@
 //!
 //! `STORMWALL_CAPTURE=<dir>` builds a wall along the beach with the low
 //! spot left in sandbags, starts the storm and saves stills at set times
-//! from a few views, then exits. `STORMWALL_STORM=<n>` picks the storm.
+//! from a few views, then exits. `STORMWALL_STORM=<n>` picks the storm;
+//! `STORMWALL_SHOTS=build` stops before the storm (the town in the sun).
 //! F12 saves a screenshot at any time.
 
 use std::path::PathBuf;
@@ -48,14 +49,23 @@ impl Plugin for CapturePlugin {
             yaw_goal: std::f32::consts::PI + 0.25,
             ..Rig::default()
         };
-        let shots = vec![
+        // The town shots are aimed once the town is known (see `aim`).
+        let mut shots = vec![
             (-1.0, "1-build-wide", wide),
             (-1.0, "2-build-close", close),
+            (-1.0, "2a-town-square", close),
+            (-1.0, "2b-harbour", close),
+            (-1.0, "2c-seafront", close),
+            (-1.0, "2d-uphill", close),
+            (-1.0, "2e-lighthouse", close),
             (35.0, "3-storm-wide", wide),
             (50.0, "4-storm-close", close),
             (60.0, "5-storm-low", low),
             (75.0, "6-storm-wide", wide),
         ];
+        if std::env::var("STORMWALL_SHOTS").is_ok_and(|s| s == "build") {
+            shots.retain(|s| s.0 < 0.0);
+        }
         std::fs::create_dir_all(&dir).ok();
         app.insert_resource(Script {
             dir: PathBuf::from(dir),
@@ -98,6 +108,7 @@ fn script(
             sim.game.storm = Storm::nth(n, seed);
         }
         build_demo(&mut sim);
+        aim(&mut s.shots, &sim);
     }
     if s.next >= s.shots.len() {
         if s.frame.is_multiple_of(10) {
@@ -131,6 +142,66 @@ fn script(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path));
         s.next += 1;
+    }
+}
+
+/// Points the town shots at the square, the harbour, the seafront by the
+/// low spot and the church up the slope.
+fn aim(shots: &mut [(f64, &'static str, Rig)], sim: &Sim) {
+    use std::f32::consts::PI;
+    use stormwall_sim::town::{BuildingKind, PavedKind};
+    let town = &sim.game.town;
+    let coast = &sim.game.shore.coast;
+    let paved = |kind: PavedKind| {
+        let c = town
+            .paved
+            .iter()
+            .find(|p| p.kind == kind)
+            .map_or((0.0, 60.0), |p| p.area.c);
+        Vec3::new(c.0 as f32, 3.0, c.1 as f32)
+    };
+    let view = |focus: Vec3, distance: f32, yaw: f32, pitch: f32| Rig {
+        focus,
+        distance,
+        distance_goal: distance,
+        yaw,
+        yaw_goal: yaw,
+        pitch,
+    };
+    let harbour = coast.harbour();
+    let church = town
+        .buildings
+        .iter()
+        .find(|b| b.kind == BuildingKind::Church)
+        .map_or(Vec3::new(0.0, 6.0, 120.0), |b| {
+            Vec3::new(b.x as f32, b.floor as f32, b.z as f32 - 14.0)
+        });
+    let low = coast.low_spot_x as f32;
+    for (_, name, rig) in shots.iter_mut() {
+        match *name {
+            "2a-town-square" => *rig = view(paved(PavedKind::Square), 85.0, PI + 0.5, 0.7),
+            "2b-harbour" => {
+                let focus = Vec3::new(harbour.x as f32, 1.0, harbour.face as f32 + 4.0);
+                // Look in from the open side of the bay.
+                *rig = view(focus, 115.0, PI + 0.75 * harbour.bay as f32, 0.62);
+            }
+            "2c-seafront" => {
+                let z = coast.shoreline(low as f64) as f32 + 42.0;
+                *rig = view(Vec3::new(low, 2.0, z), 75.0, PI - 0.45, 0.55);
+            }
+            "2d-uphill" => *rig = view(church, 95.0, PI + 0.35, 0.72),
+            "2e-lighthouse" => {
+                if let Some(b) = town
+                    .buildings
+                    .iter()
+                    .find(|b| b.kind == BuildingKind::Lighthouse)
+                {
+                    let focus = Vec3::new(b.x as f32, b.floor as f32 + 6.0, b.z as f32);
+                    *rig = view(focus, 120.0, PI + 0.9 * harbour.bay as f32, 0.45);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
