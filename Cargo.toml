@@ -13,6 +13,7 @@ members = [
     "crates/breakit-water",
     "crates/breakit-water-gpu",
     "crates/breakit-water-render",
+    "crates/stormwall-sim",
 ]
 
 [workspace.package]
