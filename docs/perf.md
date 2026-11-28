@@ -67,7 +67,7 @@ In before-and-after screenshots of the lab, the differences are hard to find. Te
 
 | Preset | Bridge (30 m kit) before | after | Flume, CPU water before | after |
 | --- | --- | --- | --- | --- |
-| high | 26.0 / 31.5 | 21.3 / 25.3 | 27.6 / 32.0 | 23.7 / 32.0 |
+| high | 26.0 / 31.5 | 21.3 / 25.3 | 27.1 / 32.0 | 23.7 / 32.0 |
 | ultra | 45.1 / 54.6 | 31.2 / 39.2 | 44.4 / 101.6 | 33.3 / 38.5 |
 
 What is left on high (bridge, GPU ms): opaque 4.8, depth of field 1.8, the one lamp shadow 1.4, SSAO 1.4, SMAA 1.4, bloom 1.0, prepass 0.8. Tonemapping, the grade with the vignette, and upscaling are three full-screen passes that add up to about 1.5. The flume adds 3.5 ms of transmission for the water surface. The frame is still 4 to 5 ms longer than the GPU spans add up to: presenting, GPU preprocessing and the water compute are not inside a span.
