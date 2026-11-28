@@ -9,7 +9,7 @@
 //!
 //! Cost: the rain and the spray are two fixed meshes animated in the vertex
 //! shader (`weather.wesl`); the CPU only writes a few numbers a frame. The
-//! splashes are one small mesh rebuilt each frame, the clouds eighty
+//! splashes are one small mesh rebuilt each frame, the clouds some hundred
 //! transforms, the sky dome some four hundred vertex colours.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -250,6 +250,19 @@ struct Cloud {
     lift: f32,
 }
 
+/// A cloud low on the horizon, a long way off whichever way one looks.
+#[derive(Component)]
+struct FarCloud {
+    /// Compass bearing from the camera, rad.
+    bearing: f32,
+    /// How far off, m.
+    range: f32,
+    /// Height of its base by day, m.
+    height: f32,
+    /// Size by day, m per mesh unit.
+    size: f32,
+}
+
 #[derive(Component)]
 struct Splashes;
 
@@ -296,6 +309,7 @@ struct Kit {
     rain: Layer,
     spray: Layer,
     cloud: Handle<StandardMaterial>,
+    far_cloud: Handle<StandardMaterial>,
     /// Where the clouds have drifted to, m.
     drift: Vec2,
     fleck_buf: FlatMesh,
@@ -449,6 +463,30 @@ fn setup(
             NotShadowCaster,
         ));
     }
+    // The far ones stand clear of the haze (which would swallow them
+    // whole) and take some of the horizon's colour instead.
+    let far_cloud = mats.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 1.0,
+        reflectance: 0.0,
+        fog_enabled: false,
+        ..default()
+    });
+    for k in 0..44 {
+        let bearing = TAU * (k as f32 + dice.range(-0.4, 0.4)) / 44.0;
+        commands.spawn((
+            FarCloud {
+                bearing,
+                range: dice.range(4600.0, 6300.0),
+                height: dice.range(380.0, 1250.0),
+                size: dice.range(260.0, 520.0),
+            },
+            Mesh3d(shapes[k % shapes.len()].clone()),
+            MeshMaterial3d(far_cloud.clone()),
+            Transform::from_rotation(Quat::from_rotation_y(-bearing + FRAC_PI_2)),
+            NotShadowCaster,
+        ));
+    }
 
     // Rain and spray: the same mesh, two materials.
     let streak_mesh = meshes.add(streak_mesh(&mut dice));
@@ -497,6 +535,7 @@ fn setup(
         rain: Layer::new(rain),
         spray: Layer::new(spray),
         cloud,
+        far_cloud,
         drift: Vec2::ZERO,
         fleck_buf: FlatMesh::default(),
         fleck_clock: 0.0,
@@ -752,12 +791,14 @@ fn lightning(
         let top = Vec3::new(at.x, CLOUD_BASE, at.z) + lean * CLOUD_BASE;
         let distance = eye.distance(at);
         if let Some(mut m) = meshes.get_mut(&mesh.0) {
-            bolt_mesh(at, top, 0.0042 * distance.max(60.0), &mut state.dice).write(&mut m);
+            let seen = distance.max(60.0);
+            bolt_mesh(at, top, 0.0036 * seen, 0.045 * seen, &mut state.dice).write(&mut m);
         }
         state.age = Some(0.0);
-        // Its light falls from the bolt across the scene, never too flat.
+        // Its light falls from the bolt's side but steeply, so the sea does
+        // not mirror it into the camera.
         let mut from = (at + Vec3::Y * 0.5 * CLOUD_BASE - rig.focus).normalize_or(Vec3::Y);
-        from.y = from.y.max(0.45);
+        from.y = from.y.max(1.1);
         state.from = from.normalize();
         strikes.write(Lightning { at, top, distance });
     }
@@ -807,46 +848,53 @@ fn strike_point(
 }
 
 /// A jagged bolt from `top` down to `at`, `width` m across, with a few
-/// branches: three-sided sticks between the kinks.
-fn bolt_mesh(at: Vec3, top: Vec3, width: f32, dice: &mut Dice) -> FlatMesh {
+/// branches: three-sided sticks between the kinks. The kinks are `step` m
+/// apart at the ground and further apart higher up, so the bolt is jagged
+/// at the scale it is seen at.
+fn bolt_mesh(at: Vec3, top: Vec3, width: f32, step: f32, dice: &mut Dice) -> FlatMesh {
     let mut out = FlatMesh::default();
-    let length = top.distance(at);
-    let kinks = 16;
-    let mut path = Vec::with_capacity(kinks + 1);
-    let mut wander = Vec3::ZERO;
-    for k in 0..=kinks {
-        let s = k as f32 / kinks as f32;
-        // Wanders off the straight line and comes back to both ends.
-        wander += Vec3::new(dice.range(-1.0, 1.0), 0.0, dice.range(-1.0, 1.0)) * 0.035 * length;
-        wander *= 0.8;
-        let pinned = (s * (1.0 - s) * 4.0).sqrt();
-        path.push(top.lerp(at, s) + wander * pinned);
+    let jolt = |dice: &mut Dice, level: f32| {
+        Vec3::new(
+            dice.range(-1.0, 1.0),
+            level * dice.range(-1.0, 1.0),
+            dice.range(-1.0, 1.0),
+        )
+    };
+    // From the ground up, each piece aimed at the cloud end and knocked
+    // aside.
+    let mut path = vec![at];
+    let mut p = at;
+    let mut piece = step;
+    while p.y + piece < top.y && path.len() < 60 {
+        let aim = (top - p).normalize_or(Vec3::Y);
+        p += (aim + jolt(dice, 0.2) * 0.62).normalize_or(Vec3::Y) * piece;
+        path.push(p);
+        piece *= 1.16;
     }
-    for w in path.windows(2) {
-        stick(&mut out, w[0], w[1], width);
+    path.push(top);
+    for (k, w) in path.windows(2).enumerate() {
+        // A little thicker up in the cloud.
+        stick(&mut out, w[0], w[1], width * (1.0 + 0.03 * k as f32));
     }
-    for _ in 0..4 {
-        let k = 2 + (dice.roll() * (kinks as f32 - 6.0)) as usize;
-        let mut p = path[k];
-        let side =
-            Vec3::new(dice.range(-1.0, 1.0), 0.0, dice.range(-1.0, 1.0)).normalize_or(Vec3::X);
-        let mut heading = (side * dice.range(0.5, 1.1) - Vec3::Y).normalize();
+    // Branches fork off downwards and thin out.
+    let forks = (path.len() - 2).min(24);
+    for _ in 0..5 {
+        let k = 1 + (dice.roll() * forks as f32) as usize;
+        let mut p = path[k.min(path.len() - 2)];
+        let mut piece = 0.7 * step * 1.16f32.powi(k as i32);
+        let mut heading = (jolt(dice, 0.0).normalize_or(Vec3::X) * dice.range(0.6, 1.3) - Vec3::Y)
+            .normalize_or(-Vec3::Y);
         let pieces = 3 + (dice.roll() * 4.0) as usize;
         for j in 0..pieces {
-            let turn = Vec3::new(
-                dice.range(-0.5, 0.5),
-                dice.range(-0.3, 0.2),
-                dice.range(-0.5, 0.5),
-            );
-            heading = (heading + turn).normalize_or(-Vec3::Y);
-            let q = p + heading * length * dice.range(0.03, 0.06);
-            stick(
-                &mut out,
-                p,
-                q,
-                width * 0.55 * (1.0 - j as f32 / pieces as f32 * 0.6),
-            );
+            heading = (heading + jolt(dice, 0.5) * 0.55).normalize_or(-Vec3::Y);
+            let q = p + heading * piece;
+            if q.y < at.y + 0.5 * step {
+                break;
+            }
+            let taper = 1.0 - 0.6 * j as f32 / pieces as f32;
+            stick(&mut out, p, q, width * 0.55 * taper);
             p = q;
+            piece *= 0.85;
         }
     }
     out
@@ -890,12 +938,12 @@ fn light(
     sun.illuminance = look.sun_lux;
     sun.color = lin(look.sun);
     let (mut flash_light, mut flash_from) = flash.into_inner();
-    flash_light.illuminance = 6500.0 * weather.flash;
+    flash_light.illuminance = 3000.0 * weather.flash;
     if weather.flash > 0.0 {
         *flash_from = Transform::IDENTITY.looking_to(-storming.from, Vec3::Y);
     }
     ambient.color = lin(look.ambient + Vec3::new(0.2, 0.3, 0.45) * weather.flash);
-    ambient.brightness = look.ambient_nits + 160.0 * weather.flash;
+    ambient.brightness = look.ambient_nits + 120.0 * weather.flash;
     clear.0 = lin(look.horizon);
     let haze = DistanceFog {
         color: lin(look.haze),
@@ -948,7 +996,9 @@ fn clouds(
     weather: Res<Weather>,
     mut kit: ResMut<Kit>,
     mut mats: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(&Cloud, &mut Transform)>,
+    rig: Res<Rig>,
+    mut q: Query<(&Cloud, &mut Transform), Without<FarCloud>>,
+    mut far: Query<(&mut FarCloud, &mut Transform), Without<Cloud>>,
 ) {
     let dt = if sim.speed == 0 {
         0.0
@@ -976,6 +1026,24 @@ fn clouds(
         t.translation = Vec3::new(p.x, y, p.y + FIELD_Z);
         let s = cloud.size * edge.max(0.02);
         t.scale = Vec3::new(s * spread, s * (0.75 + 0.35 * cover), s * spread);
+    }
+    // The far ring: half the horizon's colour, slowly wheeling downwind,
+    // closing into a dark bank in a storm.
+    if let Some(mut m) = mats.get_mut(&kit.far_cloud) {
+        let tint = lin(look.cloud.lerp(look.horizon, 0.45));
+        if m.base_color != tint {
+            m.base_color = tint;
+        }
+    }
+    let eye = rig.transform().translation;
+    for (mut cloud, mut t) in &mut far {
+        cloud.bearing += 0.6 * weather.wind * dt / cloud.range;
+        let (sin, cos) = cloud.bearing.sin_cos();
+        let y = cloud.height * (1.0 - 0.45 * cover);
+        t.translation = Vec3::new(eye.x + cloud.range * cos, y, eye.z + cloud.range * sin);
+        t.rotation = Quat::from_rotation_y(-cloud.bearing + FRAC_PI_2);
+        let s = cloud.size * (1.0 + 0.9 * cover);
+        t.scale = Vec3::new(s, s * (0.8 + 0.5 * cover), s);
     }
 }
 
@@ -1025,14 +1093,14 @@ fn streaks(
     let shown = blow > 0.004;
     kit.spray.advance(centre, size, velocity, dt, shown);
     if let Some(mut m) = mats.get_mut(&kit.spray.material) {
-        m.centre = centre.extend(if shown { 0.22 * blow } else { 0.0 });
-        m.size = size.extend(0.022 * d);
-        m.travel = kit.spray.travel.extend(0.003 * d);
+        m.centre = centre.extend(if shown { 0.12 * blow } else { 0.0 });
+        m.size = size.extend(0.04 * d);
+        m.travel = kit.spray.travel.extend(0.0015 * d);
         // Thins out over the beach.
         m.slip = kit.spray.slip.extend(20.0);
         m.dir = velocity.normalize().extend(eye.distance(rig.focus));
         let white = (look.rain + Vec3::splat(0.25)).min(Vec3::ONE);
-        m.colour = white.extend(0.4 * blow);
+        m.colour = white.extend(0.3 * blow);
     }
 }
 
@@ -1117,11 +1185,12 @@ mod tests {
             Vec3::new(10.0, 0.0, -80.0),
             Vec3::new(40.0, CLOUD_BASE, -60.0),
         );
-        let bolt = bolt_mesh(at, top, 1.0, &mut Dice(7));
+        let bolt = bolt_mesh(at, top, 1.0, 8.0, &mut Dice(7));
         let ys: Vec<f32> = bolt.positions.iter().map(|p| p[1]).collect();
         let lowest = ys.iter().cloned().fold(f32::MAX, f32::min);
         let highest = ys.iter().cloned().fold(f32::MIN, f32::max);
         assert!(lowest < 1.0 && highest > CLOUD_BASE - 1.0);
-        assert!(bolt.positions.len() >= 16 * 18);
+        // At least a dozen kinks of three faces, two triangles each.
+        assert!(bolt.positions.len() >= 12 * 18);
     }
 }

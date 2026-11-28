@@ -57,6 +57,7 @@ impl Plugin for CapturePlugin {
             (60.0, "5-storm-low", low),
             (66.0, "5b-lightning-close", close),
             (75.0, "6-storm-wide", wide),
+            (93.0, "7-storm-passing", wide),
         ];
         std::fs::create_dir_all(&dir).ok();
         app.insert_resource(Script {
