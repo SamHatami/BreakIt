@@ -7,6 +7,7 @@
 pub mod coast;
 pub mod game;
 pub mod noise;
+pub mod parts;
 pub mod shore;
 pub mod storm;
 pub mod town;

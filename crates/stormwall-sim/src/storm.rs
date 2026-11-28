@@ -113,8 +113,25 @@ impl Storm {
         }
     }
 
+    /// The swell between storms: low, long waves that never stop.
+    pub fn calm(seed: u32) -> Self {
+        Self::new(
+            0,
+            "Calm".into(),
+            f64::INFINITY,
+            0.0,
+            0.7,
+            7.5,
+            6.0,
+            seed ^ 0xCA1,
+        )
+    }
+
     /// Strength of the storm at time `t` since it started, 0 to 1.
     pub fn envelope(&self, t: f64) -> f64 {
+        if self.duration.is_infinite() {
+            return 1.0;
+        }
         let s = t / self.duration;
         let smooth = |x: f64| {
             let x = x.clamp(0.0, 1.0);
@@ -158,6 +175,24 @@ impl Storm {
             u += c.amplitude * c.omega / (k * depth) * s;
         }
         (env * eta, env * u)
+    }
+
+    /// The level of the waves (m about the still level) at `t`, a
+    /// distance `ahead` metres seaward of the wavemaker, for drawing the
+    /// open sea beyond the simulated water. Same waves as [`Self::target`].
+    pub fn level_ahead(&self, t: f64, depth: f64, ahead: f64) -> f64 {
+        let env = self.envelope(t);
+        if env <= 0.0 {
+            return 0.0;
+        }
+        let mut eta = 0.0;
+        for c in &self.components {
+            let Some(k) = model_wave_number(c.omega, depth, G) else {
+                continue;
+            };
+            eta += c.amplitude * (c.omega * t + c.phase + k * ahead).cos();
+        }
+        env * eta
     }
 
     /// Velocity of the wavemaker at `t` (m/s, towards the shore) given the

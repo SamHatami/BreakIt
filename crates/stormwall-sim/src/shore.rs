@@ -94,6 +94,10 @@ pub struct Shore {
     since_refresh: f64,
     /// Mean sea level the surge is measured from: still level now, m.
     pub still_level: f64,
+    /// The swell that runs between and under the storms.
+    pub calm: Storm,
+    /// Still depth at the wavemaker, m (for the open sea beyond).
+    pub paddle_depth: f64,
 }
 
 impl Shore {
@@ -138,6 +142,7 @@ impl Shore {
             }
         });
         solver.set_boundary(Side::ZMin, breakit_water::Boundary::Piston);
+        let coast_seed = coast.seed;
         let mut water = WaterSim::new(solver, false);
         water.whitewater.max_droplets = 4000;
         Self {
@@ -150,6 +155,8 @@ impl Shore {
             dirty: false,
             since_refresh: 0.0,
             still_level: 0.0,
+            calm: Storm::calm(coast_seed),
+            paddle_depth: 12.0,
         }
     }
 
@@ -296,10 +303,15 @@ impl Shore {
             .sum::<f64>()
             / g.nx as f64;
         let depth = depth.max(1.0);
-        let paddle = match storm {
-            Some((st, t)) => st.paddle(t, depth, level - mean),
-            None => -(G / depth).sqrt() * (level - mean),
-        };
+        self.paddle_depth = depth;
+        let now = self.water.solver.time();
+        let (mut eta, mut u) = self.calm.target(now, depth);
+        if let Some((st, t)) = storm {
+            let (e, v) = st.target(t, depth);
+            eta += e;
+            u += v;
+        }
+        let paddle = u - (G / depth).sqrt() * (level - mean - eta);
         let drive = breakit_water::Drive {
             paddle_velocity: paddle,
             paddle_position: 0.0,
@@ -448,6 +460,17 @@ impl Shore {
             self.since_refresh = 1.0;
         }
         events
+    }
+
+    /// Level of the open sea beyond the simulated water (absolute y, m) at
+    /// `ahead` metres seaward of its offshore edge.
+    pub fn ocean_level(&self, ahead: f64, storm: Option<(&Storm, f64)>) -> f64 {
+        let d = self.paddle_depth + 0.0005 * ahead.max(0.0);
+        let mut y = self.still_level + self.calm.level_ahead(self.water.solver.time(), d, ahead);
+        if let Some((s, t)) = storm {
+            y += s.level_ahead(t, d, ahead);
+        }
+        y
     }
 
     /// The water now.

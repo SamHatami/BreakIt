@@ -1,0 +1,18 @@
+[package]
+name = "stormwall"
+version = "0.1.0"
+description = "Storm Wall: build sea walls to keep a low-poly coastal town safe from storms. Bevy game on stormwall-sim and the BreakIt water."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+stormwall-sim = { path = "../stormwall-sim" }
+breakit-water = { path = "../breakit-water" }
+# Same pin as the rest of the workspace; upgrade all Bevy crates together.
+bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui"] }
+
+[lints]
+workspace = true

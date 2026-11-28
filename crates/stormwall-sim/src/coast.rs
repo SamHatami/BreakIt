@@ -164,6 +164,47 @@ impl Coast {
         self.ground(x, z) == Ground::Grass && self.bed(x, z) > 0.8
     }
 
+    /// Ground level anywhere, for drawing the land around the play area:
+    /// [`Self::bed`] inside it; outside, the headlands carry on as high
+    /// rocky land along the coast, the land behind the town rises into
+    /// hills, and the sea floor deepens out to the horizon.
+    pub fn world_bed(&self, x: f64, z: f64) -> f64 {
+        let inside_x = x >= self.x.0 && x <= self.x.1;
+        let inside_z = z >= self.z.0 && z <= self.z.1;
+        if inside_x && inside_z {
+            return self.bed(x, z);
+        }
+        let s = self.seed.wrapping_add(41);
+        let xc = x.clamp(self.x.0, self.x.1);
+        let zc = z.clamp(self.z.0, self.z.1);
+        let base = self.bed(xc, zc);
+        let out_x = (x - xc).abs();
+        let out_z = (z - zc).abs();
+        let hills = |k: f64| k * (0.5 + 0.5 * noise::fbm(x / 160.0, z / 160.0, 4, s));
+        if !inside_x {
+            // The outer coast: rocky land down to a wobbly cliff line.
+            let cliff = -60.0 - 25.0 * noise::fbm(x / 120.0, 0.0, 3, s.wrapping_add(3))
+                + 0.15 * (out_x - 40.0).max(0.0);
+            if z < cliff {
+                return -14.0 - 0.02 * (cliff - z);
+            }
+            let up = ((z - cliff) / 25.0).min(1.0);
+            let land = 6.0 + 4.0 * up + hills(18.0) * (out_x / 200.0 + out_z / 300.0).min(1.0);
+            return if inside_z {
+                // Blend from the headland at the edge into the land.
+                let t = (out_x / 30.0).min(1.0);
+                base + (land - base) * t
+            } else {
+                land + 0.03 * out_z
+            };
+        }
+        if z < self.z.0 {
+            return base - 0.03 * out_z;
+        }
+        // Behind the town: rising hills.
+        base + 0.05 * out_z + hills(22.0) * (out_z / 250.0).min(1.0)
+    }
+
     /// The water grid covering the play area with cells of `dx` metres.
     pub fn grid(&self, dx: f64) -> breakit_water::Grid {
         breakit_water::Grid::covering(self.x, self.z, dx)
