@@ -9,6 +9,8 @@
 //! `STORMWALL_CAPTURE=<dir>` plays a scripted round headless and saves
 //! stills (see `capture.rs`).
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod bodies;
 mod build;
 mod camera;

@@ -3,7 +3,7 @@
 //!
 //! Every [`Part`] of every [`Assembly`] is a collider (a box, or the
 //! convex hull of a wedge or hexagonal prism) with the mass its
-//! [`Stuff::density`] gives it. The parts that still hold together form a
+//! [`crate::parts::Stuff::density`] gives it. The parts that still hold together form a
 //! **cluster**: one rigid body with all their colliders. An intact
 //! building is one fixed cluster standing on the ground; a car is one
 //! kinematic cluster the town drives; a boat is one floating cluster on a

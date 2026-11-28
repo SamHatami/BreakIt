@@ -1,0 +1,111 @@
+name: Storm Wall build
+
+# Playtest builds of Storm Wall (crates/stormwall), the second game on the
+# BreakIt engine. It lives on the long-lived `stormwall` branch.
+#
+# - Every push to `stormwall`: the rolling `stormwall-nightly` pre-release is
+#   rebuilt with a Windows zip and a Linux zip.
+# - Pull requests into `stormwall`: the zips are built and kept as workflow
+#   artifacts for 7 days; nothing is published.
+
+on:
+  push:
+    branches: [stormwall]
+  pull_request:
+    branches: [stormwall]
+  workflow_dispatch:
+
+concurrency:
+  group: stormwall-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            exe: stormwall.exe
+            out: StormWall.exe
+          - name: linux-x64
+            os: ubuntu-latest
+            exe: stormwall
+            out: StormWall
+    steps:
+      - name: Free runner disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v4
+
+      - name: Install Linux deps for Bevy
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libudev-dev libwayland-dev libxkbcommon-dev libasound2-dev pkg-config
+
+      # rust-toolchain.toml picks the compiler; rustup installs it here.
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: stormwall-dist
+          save-if: ${{ github.ref == 'refs/heads/stormwall' }}
+
+      - name: Build
+        run: cargo build --locked --profile dist -p stormwall
+
+      - name: Package
+        shell: bash
+        run: |
+          dir="StormWall-nightly-${{ matrix.name }}"
+          mkdir -p "dist/$dir"
+          cp "target/dist/${{ matrix.exe }}" "dist/$dir/${{ matrix.out }}"
+          cp crates/stormwall/PLAYTEST.md "dist/$dir/PLAYTEST.md"
+          printf 'nightly-%s (%s)\n' "$(date -u +%Y-%m-%d)" "$GITHUB_SHA" > "dist/$dir/VERSION.txt"
+          cd dist
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            7z a -tzip "$dir.zip" "$dir" > /dev/null
+          else
+            zip -qr "$dir.zip" "$dir"
+          fi
+          ls -l "$dir.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stormwall-${{ matrix.name }}
+          path: dist/*.zip
+          retention-days: 7
+
+  publish:
+    name: publish nightly
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          short="${GITHUB_SHA::7}"
+          notes="Rolling build of the stormwall branch at $short, built $(date -u '+%Y-%m-%d %H:%M UTC'). Unpack the zip and run StormWall. How to play: PLAYTEST.md in the zip."
+          # Recreate it so the tag moves to this commit and old zips go.
+          gh release delete stormwall-nightly --yes --cleanup-tag || true
+          gh release create stormwall-nightly dist/*.zip --prerelease --target "$GITHUB_SHA" \
+            --title "Storm Wall nightly ($short)" --notes "$notes"
