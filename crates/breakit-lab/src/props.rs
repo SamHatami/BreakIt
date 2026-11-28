@@ -14,10 +14,10 @@ pub fn build(spec: &HallSpec, seed: u64) -> Scenery {
     let (hx, hz) = spec.half();
 
     wave_flume(&mut s, -24.0, 6.0, -10.0, 1.6, 1.3);
-    reaction_frame(&mut s, Vec3::new(-8.5, 0.0, -2.5));
+    reaction_frame(&mut s, Vec3::new(-14.5, 0.0, -3.5));
     power_unit(
         &mut s,
-        Vec3::new(-3.2, 0.0, -5.0),
+        Vec3::new(-9.2, 0.0, -6.0),
         Quat::from_rotation_y(0.0),
     );
     power_unit(
@@ -25,11 +25,11 @@ pub fn build(spec: &HallSpec, seed: u64) -> Scenery {
         Vec3::new(15.5, 0.0, -9.0),
         Quat::from_rotation_y(1.57),
     );
-    column_rig(&mut s, Vec3::new(12.0, 0.0, -4.0));
+    column_rig(&mut s, Vec3::new(12.0, 0.0, -6.5));
     s.anchor(Anchor::FlumePaddle, Vec3::new(-25.6, 1.4, -10.0));
-    s.anchor(Anchor::TestRig, Vec3::new(-8.5, 2.0, -2.5));
-    s.anchor(Anchor::TestRig, Vec3::new(12.0, 2.0, -4.0));
-    s.anchor(Anchor::PowerUnit, Vec3::new(-3.2, 1.0, -5.0));
+    s.anchor(Anchor::TestRig, Vec3::new(-14.5, 2.0, -3.5));
+    s.anchor(Anchor::TestRig, Vec3::new(12.0, 2.0, -6.5));
+    s.anchor(Anchor::PowerUnit, Vec3::new(-9.2, 1.0, -6.0));
     s.anchor(Anchor::PowerUnit, Vec3::new(15.5, 1.0, -9.0));
     s.anchor(Anchor::ElectricalCabinets, Vec3::new(-5.5, 1.5, -hz + 0.8));
     s.anchor(Anchor::ElectricalCabinets, Vec3::new(hx - 0.8, 1.5, -9.5));
@@ -79,24 +79,24 @@ pub fn build(spec: &HallSpec, seed: u64) -> Scenery {
         );
     }
     // Workbenches, a tool chest and gas bottles.
-    bench(&mut s, &mut rng, Vec3::new(13.0, 0.0, hz - 1.2));
-    bench(&mut s, &mut rng, Vec3::new(16.2, 0.0, hz - 1.2));
-    tool_chest(&mut s, Vec3::new(18.4, 0.0, hz - 1.0));
+    bench(&mut s, &mut rng, Vec3::new(18.0, 0.0, hz - 1.2));
+    bench(&mut s, &mut rng, Vec3::new(21.2, 0.0, hz - 1.2));
+    tool_chest(&mut s, Vec3::new(23.4, 0.0, hz - 1.0));
     gas_bottles(&mut s, Vec3::new(hx - 1.3, 0.0, hz - 7.5));
     // Stock: concrete test cubes, steel sections, timber.
     cube_stack(&mut s, Vec3::new(-16.0, 0.0, 5.5));
     cube_stack(&mut s, Vec3::new(-14.6, 0.0, 6.2));
     section_stillage(&mut s, Vec3::new(20.5, 0.0, 6.0));
     timber_stack(&mut s, Vec3::new(-20.5, 0.0, 9.5));
-    scissor_lift(&mut s, Vec3::new(-19.0, 0.0, 2.5));
-    pallet_truck(&mut s, Vec3::new(9.5, 0.0, 10.5), 0.6);
+    scissor_lift(&mut s, Vec3::new(-23.5, 0.0, 3.5));
+    pallet_truck(&mut s, Vec3::new(18.5, 0.0, 9.5), 0.6);
     // Safety railings round the rig bays, with gaps to walk in, and a few
     // cones where the reaction-frame bay is open.
     let v = |x: f32, z: f32| Vec3::new(x, 0.0, z);
-    railing(&mut s, &[v(-14.4, -4.0), v(-14.4, 1.6), v(-11.0, 1.6)]);
-    railing(&mut s, &[v(-7.0, 1.6), v(-1.6, 1.6), v(-1.6, -6.5)]);
+    railing(&mut s, &[v(-20.4, -5.0), v(-20.4, 0.6), v(-17.0, 0.6)]);
+    railing(&mut s, &[v(-13.0, 0.6), v(-7.6, 0.6), v(-7.6, -7.5)]);
     for k in 0..3 {
-        cone(&mut s, Vec3::new(-10.4 + k as f32 * 1.5, 0.0, 1.8));
+        cone(&mut s, Vec3::new(-16.4 + k as f32 * 1.5, 0.0, 0.8));
     }
     railing(
         &mut s,
@@ -110,7 +110,7 @@ pub fn build(spec: &HallSpec, seed: u64) -> Scenery {
     );
     railing(
         &mut s,
-        &[v(10.2, -6.0), v(13.8, -6.0), v(13.8, -2.0), v(11.5, -2.0)],
+        &[v(10.2, -8.5), v(13.8, -8.5), v(13.8, -4.5), v(11.5, -4.5)],
     );
     // Drain gratings along the wet side of the flume.
     floor_grating(

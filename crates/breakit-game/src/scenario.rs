@@ -659,6 +659,33 @@ mod tests {
     }
 
     #[test]
+    fn deck_truss_and_suspension_bridges_pass_the_bridge_sheet() {
+        use crate::design::BridgeStyle;
+        let s = bridge();
+        for (style, kind) in [
+            (BridgeStyle::Deck, "steel-tube-l"),
+            (BridgeStyle::Suspension, "steel-tube-l"),
+        ] {
+            let mut d = Design::default();
+            d.place_bridge(style, BeamKind::part(kind));
+            let (_, v) = ScenarioCheck::compute(&s, &d, &CostModel::default());
+            assert_eq!(v, vec![], "{style:?}");
+            let r = bs::evaluate(
+                &s.def,
+                &d.to_structure(),
+                &[],
+                &CostModel::default(),
+                PlayMode::Challenge,
+                SimConfig::default(),
+            )
+            .unwrap();
+            println!("{style:?}");
+            print!("{}", r.summary());
+            assert!(r.passed, "{style:?}");
+        }
+    }
+
+    #[test]
     fn starter_bridge_passes_the_bridge_sheet_and_previews_loads() {
         let s = bridge();
         let mut d = Design::starter_bridge();

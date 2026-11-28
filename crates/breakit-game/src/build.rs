@@ -283,8 +283,12 @@ impl BuildTool {
         match role {
             Role::Main => self.kind,
             Role::Light => lighter(self.kind),
-            Role::Tie => {
-                let rod = BeamKind::part("steel-rod");
+            Role::Tie | Role::MainCable => {
+                let rod = BeamKind::part(if role == Role::Tie {
+                    "steel-rod"
+                } else {
+                    "steel-cable"
+                });
                 if self.allows(rod) {
                     rod
                 } else {
@@ -294,10 +298,11 @@ impl BuildTool {
         }
     }
 
-    /// The bars the place tool would put down from the start to `to`.
-    pub fn preview(&self, to: Vec3) -> Vec<kit::Bar> {
+    /// The bars the place tool would put down from the start to `to`, on
+    /// a design with connections at `points` (a main cable hangs them).
+    pub fn preview(&self, to: Vec3, points: &[Vec3]) -> Vec<kit::Bar> {
         match self.start {
-            Some(s) if self.tool == Tool::Draw => kit::bars(self.shape, s, to),
+            Some(s) if self.tool == Tool::Draw => kit::bars_on(self.shape, s, to, points),
             _ => Vec::new(),
         }
     }
@@ -708,7 +713,7 @@ fn build_clicks(
                     tool.refused = None;
                 }
                 (Some(s), Some(p)) if s.distance(p) > 1e-3 => {
-                    let bars = kit::bars(tool.shape, s, p);
+                    let bars = kit::bars_on(tool.shape, s, p, &design.nodes);
                     if bars.iter().any(|b| !tool.inside(b.a) || !tool.inside(b.b)) {
                         tool.refused = Some("part of it would stick out of the build area");
                         return;
@@ -827,11 +832,11 @@ mod tests {
         assert_eq!(t.tool, Tool::Draw);
         t.shape = Shape::Truss;
         assert!(
-            t.preview(Vec3::X * 6.0).is_empty(),
+            t.preview(Vec3::X * 6.0, &[]).is_empty(),
             "nothing before the first click"
         );
         t.start = Some(Vec3::ZERO);
-        assert_eq!(t.preview(Vec3::X * 6.0).len(), 4 + 3 + 8);
+        assert_eq!(t.preview(Vec3::X * 6.0, &[]).len(), 4 + 3 + 8);
         // Diagonals are lighter than chords, cables are tie rods.
         assert!(t.kind_for(Role::Light).mass_per_metre() < t.kind_for(Role::Main).mass_per_metre());
         t.allowed = vec![BeamKind::part("steel-tube-m")];

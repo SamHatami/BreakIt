@@ -23,6 +23,22 @@ pub fn catalog() -> &'static Catalog {
 
 /// Half the span of B-01's road bridge, m: its bearings are at x = +-this.
 pub const ROAD_BRIDGE_HALF_SPAN: f32 = 15.0;
+/// Height of the towers of B-01's sample suspension bridge above the
+/// road, m.
+pub const SUSPENSION_TOWER: f32 = 7.5;
+/// Distance of B-01's cable anchor blocks from the middle of the span, m.
+pub const SUSPENSION_ANCHOR: f32 = 20.0;
+
+/// The kinds of road bridge B-01's sample designs show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeStyle {
+    /// A truss on each side of the road, the deck between their bottoms.
+    Through,
+    /// A truss under each side of the road, the deck on their tops.
+    Deck,
+    /// Girders hung from two main cables over towers on the banks.
+    Suspension,
+}
 
 /// What a beam is built from: a material, grade and real cross-section
 /// from the parts catalog. The joints inside the choice are the ones last
@@ -200,31 +216,73 @@ impl Design {
     /// bearings, z = -2.25 and 2.25) and a road deck between them. Main
     /// members are `kind`, diagonals and bracing a lighter size of it.
     pub fn place_road_bridge(&mut self, kind: BeamKind) {
+        self.place_bridge(BridgeStyle::Through, kind);
+    }
+
+    /// One of B-01's bridges from the kit, placed the way a player would:
+    /// see [`BridgeStyle`]. Main members are `kind`, diagonals and bracing
+    /// a lighter size of it, cables steel cable and tie rods.
+    pub fn place_bridge(&mut self, style: BridgeStyle, kind: BeamKind) {
+        use crate::build::kit::{bars, bars_on, deck};
         let pick = |r: Role| match r {
             Role::Main => kind,
-            _ => lighter(kind),
+            Role::Light => lighter(kind),
+            Role::Tie => BeamKind::part("steel-rod"),
+            Role::MainCable => BeamKind::part("steel-cable"),
+        };
+        let h = ROAD_BRIDGE_HALF_SPAN;
+        let side_shape = match style {
+            BridgeStyle::Through => Shape::Truss,
+            BridgeStyle::Deck => Shape::TrussBelow,
+            BridgeStyle::Suspension => Shape::Girder,
         };
         let mut sides = Vec::new();
         for z in [-2.25, 2.25] {
-            let bars = crate::build::kit::bars(
-                Shape::Truss,
-                Vec3::new(-ROAD_BRIDGE_HALF_SPAN, 0.0, z),
-                Vec3::new(ROAD_BRIDGE_HALF_SPAN, 0.0, z),
-            );
-            if let Some(id) = self.add_part(Shape::Truss, &bars, pick) {
+            let b = bars(side_shape, Vec3::new(-h, 0.0, z), Vec3::new(h, 0.0, z));
+            if let Some(id) = self.add_part(side_shape, &b, pick) {
                 sides.push(id);
+            }
+        }
+        if let [a, b] = sides[..] {
+            let bars = deck(&self.part_points(a), &self.part_points(b));
+            self.add_part(Shape::Deck, &bars, pick);
+        }
+        if style == BridgeStyle::Suspension {
+            let top = SUSPENSION_TOWER;
+            for z in [-2.25, 2.25] {
+                for x in [-h, h] {
+                    let tower = bars(Shape::Pier, Vec3::new(x, 0.0, z), Vec3::new(x, top, z));
+                    self.add_part(Shape::Pier, &tower, pick);
+                    // Back to the cable anchor on the bank.
+                    let stay = bars(
+                        Shape::Cable,
+                        Vec3::new(x, top, z),
+                        Vec3::new(x.signum() * SUSPENSION_ANCHOR, 0.0, z),
+                    );
+                    self.add_part(Shape::Cable, &stay, |_| BeamKind::part("steel-cable"));
+                }
+                let (a, b) = (Vec3::new(-h, top, z), Vec3::new(h, top, z));
+                let cable = bars_on(Shape::MainCable, a, b, &self.nodes);
+                self.add_part(Shape::MainCable, &cable, pick);
+            }
+            // A portal beam across the tower tops, above the headroom.
+            for x in [-h, h] {
+                let portal = bars(
+                    Shape::Girder,
+                    Vec3::new(x, top, -2.25),
+                    Vec3::new(x, top, 2.25),
+                );
+                self.add_part(Shape::Girder, &portal, pick);
             }
         }
         for (i, sup) in self.supports.iter_mut().enumerate() {
             let p = self.nodes[i];
-            if sup.is_none() && p.y.abs() < 1e-3 && (p.x.abs() - ROAD_BRIDGE_HALF_SPAN).abs() < 1e-3
-            {
+            let seat = (p.x.abs() - h).abs() < 1e-3
+                || (style == BridgeStyle::Suspension
+                    && (p.x.abs() - SUSPENSION_ANCHOR).abs() < 1e-3);
+            if sup.is_none() && p.y.abs() < 1e-3 && seat {
                 *sup = Some(SupportKind::Pinned);
             }
-        }
-        if let [a, b] = sides[..] {
-            let bars = crate::build::kit::deck(&self.part_points(a), &self.part_points(b));
-            self.add_part(Shape::Deck, &bars, pick);
         }
     }
 
@@ -390,12 +448,12 @@ impl Design {
     }
 
     /// Sets the section of `beam`'s whole part from one choice: main
-    /// members get `kind`, light ones a lighter size of it, ties keep
-    /// theirs.
+    /// members and main cables get `kind`, light ones a lighter size of
+    /// it, ties (hangers, stays) keep theirs.
     pub fn set_part_kind(&mut self, beam: usize, kind: BeamKind) {
         for i in self.with_part(beam) {
             let k = match self.beams[i].role {
-                Role::Main => kind,
+                Role::Main | Role::MainCable => kind,
                 Role::Light if self.beams[i].part != 0 => lighter(kind),
                 Role::Light => kind,
                 Role::Tie => continue,

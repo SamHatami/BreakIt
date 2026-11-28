@@ -9,15 +9,16 @@
     title: "River road bridge",
     brief: "Build a road bridge across the river gorge: 30 m between the foundations on the two banks, at full size. Trucks drive across it: three tipper trucks first, then a coil hauler carrying a steel coil.",
     steps: [
-        "Stand a truss (T) on each side of the road: click the foundation on one bank, then the one facing it on the other bank.",
-        "Lay the road deck (R) between them: click one truss, then the other. Cross girders under the road carry the wheels; they may be at most 3 m apart.",
-        "The road is 3.6 m wide and the trucks need 4.5 m of headroom over it: nothing may stand on the road, so trusses and arches go beside it, girders under it.",
+        "Stand a truss (T) on each side of the road: click the foundation on one bank, then the one facing it on the other bank. Or hang one under the road (U) between the same foundations.",
+        "Lay the road deck (R) between them: click one truss, then the other. Cross girders carry the wheels; they may be at most 3 m apart.",
+        "For a suspension bridge: a girder (B) each side, the road deck between them, a tower (P) up from each foundation, then a main cable (M) from tower top to tower top. Tie the tower tops back to the cable anchors on the banks with cables (K).",
+        "The road is 3.6 m wide and the trucks need 4.5 m of headroom over it: nothing may stand on the road, so trusses, towers and cables go beside it or under it.",
         "Pick what each part is made of on the left. Lighter costs less, but the trucks must get across.",
     ],
     limits: (
-        volume: (min: (-15.5, -3.5, -3.5), max: (15.5, 8.0, 3.5)),
-        budget: Some(600000.0),
-        max_mass: Some(9000.0),
+        volume: (min: (-21.5, -4.8, -3.5), max: (21.5, 14.0, 3.5)),
+        budget: Some(900000.0),
+        max_mass: Some(12000.0),
         materials: Some([Steel, Timber]),
     ),
     anchors: [
@@ -27,6 +28,11 @@
         (name: "E1", position: (15.0, 0.0, -2.25), kind: Pinned),
         (name: "E2", position: (15.0, 0.0, 0.0), kind: Pinned),
         (name: "E3", position: (15.0, 0.0, 2.25), kind: Pinned),
+        // Cable anchor blocks on the banks, behind the bridge seats.
+        (name: "WA1", position: (-20.0, 0.0, -2.25), kind: Pinned),
+        (name: "WA2", position: (-20.0, 0.0, 2.25), kind: Pinned),
+        (name: "EA1", position: (20.0, 0.0, -2.25), kind: Pinned),
+        (name: "EA2", position: (20.0, 0.0, 2.25), kind: Pinned),
     ],
     deck: Some((
         from: (-15.0, 0.0, 0.0),
