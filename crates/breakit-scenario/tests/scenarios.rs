@@ -7,7 +7,7 @@ use common::{mast, road_bridge, warren};
 
 /// A sound B-01 bridge: two pony trusses either side of the road.
 fn sound_bridge() -> Structure {
-    road_bridge((0.055, 0.004), (0.035, 0.003), 2.0)
+    road_bridge((0.065, 0.005), (0.04, 0.004), 3.75)
 }
 
 fn bridge() -> Scenario {
@@ -78,7 +78,7 @@ fn a_sensible_bridge_is_allowed_and_passes() {
 
 #[test]
 fn a_flimsy_bridge_collapses_and_scores_nothing() {
-    let r = grade(&bridge(), &road_bridge((0.03, 0.003), (0.025, 0.002), 2.0));
+    let r = grade(&bridge(), &road_bridge((0.03, 0.003), (0.025, 0.002), 3.75));
     assert!(!r.passed);
     assert_eq!((r.score, r.stars), (0, 0));
     assert!(r.collapse_time.is_some() && r.first_break.is_some());
@@ -89,7 +89,7 @@ fn a_flimsy_bridge_collapses_and_scores_nothing() {
 fn overbuilding_passes_but_scores_lower() {
     let s = bridge();
     let right = grade(&s, &sound_bridge());
-    let heavy = grade(&s, &road_bridge((0.08, 0.006), (0.05, 0.004), 2.0));
+    let heavy = grade(&s, &road_bridge((0.08, 0.006), (0.05, 0.004), 3.75));
     assert!(heavy.passed && right.passed);
     assert!(heavy.safety_margin > s.scoring.margin_band[1]);
     assert!(heavy.parts.margin < right.parts.margin);
@@ -107,7 +107,7 @@ fn limits_report_each_problem_in_plain_words() {
     let s = bridge();
     let mut st = sound_bridge();
     // Off the build area (above it, beside the road).
-    let far = st.add_node(Vec3::new(0.0, 7.0, -3.0));
+    let far = st.add_node(Vec3::new(0.0, 9.0, -3.0));
     st.add_member(far, 7, Material::steel(), Section::tube(0.03, 0.003));
     // A support between the banks, and a fixed one on a pin bearing.
     st.add_support(Support::pinned(3));
@@ -145,7 +145,7 @@ fn limits_report_each_problem_in_plain_words() {
 #[test]
 fn budget_and_deck_gaps_block_the_test() {
     let s = bridge();
-    let heavy = road_bridge((0.14, 0.012), (0.1, 0.008), 2.0);
+    let heavy = road_bridge((0.14, 0.012), (0.1, 0.008), 3.75);
     let v = limits(&s, &heavy, PlayMode::Challenge);
     assert!(
         v.iter().any(|v| matches!(v, Violation::OverBudget { .. })),
@@ -161,11 +161,11 @@ fn budget_and_deck_gaps_block_the_test() {
     );
     assert!(r.is_err());
 
-    // A deck with 3 m bays: wheels would fall between nodes, even in sandbox.
+    // A deck with 6 m bays: wheels would fall between nodes, even in sandbox.
     let mut st = Structure::new();
     let ids = st.add_line(
-        Vec3::new(-7.5, 0.0, 0.0),
-        Vec3::new(7.5, 0.0, 0.0),
+        Vec3::new(-15.0, 0.0, 0.0),
+        Vec3::new(15.0, 0.0, 0.0),
         5,
         &Material::steel(),
         &Section::tube(0.05, 0.005),
@@ -174,7 +174,7 @@ fn budget_and_deck_gaps_block_the_test() {
     st.add_support(Support::pinned(ids[5]));
     let v = limits(&s, &st, PlayMode::Sandbox);
     assert!(
-        matches!(v[..], [Violation::DeckGap { gap, .. }] if (gap - 3.0).abs() < 1e-9),
+        matches!(v[..], [Violation::DeckGap { gap, .. }] if (gap - 6.0).abs() < 1e-9),
         "{v:?}"
     );
 }
@@ -226,7 +226,7 @@ fn forces_at_matches_the_convoy_on_the_deck() {
     let b = Binding::new(&s, &st);
     let total = |t: f64| -> f64 { b.forces_at(&s, t).iter().map(|f| -f.y).sum() };
     assert_eq!(total(0.0), 0.0);
-    // First truck fully on the 15 m deck: front at 4.4 m, both axles on.
+    // First truck fully on the 30 m deck: front at 4.4 m, both axles on.
     let t = 0.5 + 4.0 / 4.0 + 0.1;
     let on = total(t);
     // Lever rule beyond the last node sends nothing to the ground here,

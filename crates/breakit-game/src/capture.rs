@@ -129,7 +129,7 @@ fn capture_script(
         }
         4 if waited >= 20 && *screen.get() == Screen::Build => {
             let (chord, web) = (
-                BeamKind::part("steel-tube-m"),
+                BeamKind::part("steel-tube-l"),
                 BeamKind::part("steel-tube-s"),
             );
             if std::env::var("BREAKIT_SHEET").as_deref() == Ok("F-01") {

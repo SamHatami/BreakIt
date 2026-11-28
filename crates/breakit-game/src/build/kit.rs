@@ -8,9 +8,10 @@
 //!
 //! - **Girder**: a straight beam, cut into members no longer than
 //!   [`PANEL`] so it can carry a road and other parts can connect along it.
-//! - **Truss**: a Warren truss between its two bottom ends, [`TRUSS_DEPTH`]
-//!   deep, standing up in the vertical plane through them. Panel points
-//!   every [`PANEL`] or less.
+//! - **Truss**: a Warren truss between its two bottom ends, standing up in
+//!   the vertical plane through them. A longer truss is deeper (about an
+//!   eighth of its length, [`truss_depth`]) and has longer panels, about
+//!   as long as it is deep ([`truss_panel`]), as real trusses do.
 //! - **Deck**: a road deck between two parts the player picks (two trusses
 //!   or two girders either side of the road): a cross girder at every
 //!   pair of matching panel points along their bottom, and plan bracing.
@@ -25,8 +26,25 @@ use bevy::math::Vec3;
 /// Longest member a girder or a truss chord is cut into, metres: the road
 /// needs a connection under it at least this often.
 pub const PANEL: f32 = 1.5;
-/// Depth of a truss, metres.
+/// Depth of the shortest trusses, metres.
 pub const TRUSS_DEPTH: f32 = 2.0;
+/// Depth of the longest trusses, metres.
+pub const MAX_TRUSS_DEPTH: f32 = 4.0;
+/// Longest panel of a truss, metres: the deck's cross girders go at its
+/// panel points.
+pub const MAX_TRUSS_PANEL: f32 = 3.0;
+
+/// Depth of a truss `length` long: about an eighth of its length, between
+/// [`TRUSS_DEPTH`] and [`MAX_TRUSS_DEPTH`].
+pub fn truss_depth(length: f32) -> f32 {
+    (length / 8.0).clamp(TRUSS_DEPTH, MAX_TRUSS_DEPTH)
+}
+
+/// Longest panel of a truss `length` long: about 0.8 of its depth, between
+/// [`PANEL`] and [`MAX_TRUSS_PANEL`].
+pub fn truss_panel(length: f32) -> f32 {
+    (truss_depth(length) * 0.8).clamp(PANEL, MAX_TRUSS_PANEL)
+}
 /// Two connections of a deck's sides match when they are this close along
 /// the sides' direction, metres.
 const DECK_MATCH: f32 = 0.45;
@@ -127,11 +145,11 @@ pub fn bars(shape: Shape, a: Vec3, b: Vec3) -> Vec<Bar> {
         return Vec::new();
     }
     match shape {
-        Shape::Girder => cut(a, b)
+        Shape::Girder => cut(a, b, PANEL)
             .windows(2)
             .map(|w| Bar::new(w[0], w[1], Role::Main))
             .collect(),
-        Shape::Truss => truss(a, b, TRUSS_DEPTH),
+        Shape::Truss => truss(a, b),
         Shape::Pier | Shape::Brace => vec![Bar::new(
             a,
             b,
@@ -146,9 +164,9 @@ pub fn bars(shape: Shape, a: Vec3, b: Vec3) -> Vec<Bar> {
     }
 }
 
-/// Points from `a` to `b` no more than [`PANEL`] apart, both ends included.
-fn cut(a: Vec3, b: Vec3) -> Vec<Vec3> {
-    let n = ((a.distance(b) / PANEL) - 1e-4).ceil().max(1.0) as usize;
+/// Points from `a` to `b` no more than `panel` apart, both ends included.
+fn cut(a: Vec3, b: Vec3, panel: f32) -> Vec<Vec3> {
+    let n = ((a.distance(b) / panel) - 1e-4).ceil().max(1.0) as usize;
     (0..=n).map(|i| a.lerp(b, i as f32 / n as f32)).collect()
 }
 
@@ -164,10 +182,13 @@ fn truss_up(a: Vec3, b: Vec3) -> Vec3 {
     }
 }
 
-/// A Warren truss: bottom chord from `a` to `b`, top chord `depth` above
-/// it between the bottom panel points, diagonals down to each.
-fn truss(a: Vec3, b: Vec3, depth: f32) -> Vec<Bar> {
-    let bottom = cut(a, b);
+/// A Warren truss: bottom chord from `a` to `b`, top chord
+/// [`truss_depth`] above it between the bottom panel points, diagonals
+/// down to each.
+fn truss(a: Vec3, b: Vec3) -> Vec<Bar> {
+    let length = a.distance(b);
+    let depth = truss_depth(length);
+    let bottom = cut(a, b, truss_panel(length));
     let up = truss_up(a, b) * depth;
     let top: Vec<Vec3> = bottom
         .windows(2)
@@ -288,6 +309,19 @@ mod tests {
         assert!((top - TRUSS_DEPTH).abs() < 1e-4);
         assert!(t.iter().all(|b| (b.a.z + 2.25).abs() < 1e-4));
         assert_eq!(t.iter().filter(|b| b.role == Role::Light).count(), 20);
+        // A truss twice as long is deeper, with longer panels.
+        let long = bars(
+            Shape::Truss,
+            Vec3::new(-15.0, 0.0, 0.0),
+            Vec3::new(15.0, 0.0, 0.0),
+        );
+        assert_eq!(long.len(), 39);
+        let top = long.iter().map(|b| b.a.y.max(b.b.y)).fold(0.0, f32::max);
+        assert!((top - 3.75).abs() < 1e-4);
+        assert!(long
+            .iter()
+            .filter(|b| b.a.y == 0.0 && b.b.y == 0.0)
+            .all(|b| (b.a.distance(b.b) - 3.0).abs() < 1e-4));
     }
 
     #[test]

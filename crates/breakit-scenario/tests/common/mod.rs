@@ -29,7 +29,7 @@ pub fn warren(r: f64, t: f64, depth: f64) -> Structure {
 }
 
 /// B-01's road bridge: a Warren pony truss each side of the 3.6 m road
-/// (at z = +-2.25, 10 bays of 1.5 m over the 15 m span, `depth` deep),
+/// (at z = +-2.25, 10 bays of 3 m over the 30 m span, `depth` deep),
 /// tied by a cross girder at every bottom node and X plan bracing under
 /// the road. `chord` and `web` are (radius, wall) of steel tubes; the
 /// cross girders and bracing use the web size.
@@ -40,10 +40,10 @@ pub fn road_bridge(chord: (f64, f64), web: (f64, f64), depth: f64) -> Structure 
     let mut bottoms = Vec::new();
     for z in [-2.25, 2.25] {
         let bottom: Vec<usize> = (0..=10)
-            .map(|i| s.add_node(Vec3::new(-7.5 + 1.5 * i as f64, 0.0, z)))
+            .map(|i| s.add_node(Vec3::new(-15.0 + 3.0 * i as f64, 0.0, z)))
             .collect();
         let top: Vec<usize> = (0..10)
-            .map(|i| s.add_node(Vec3::new(-6.75 + 1.5 * i as f64, depth, z)))
+            .map(|i| s.add_node(Vec3::new(-13.5 + 3.0 * i as f64, depth, z)))
             .collect();
         for w in bottom.windows(2) {
             s.add_member(w[0], w[1], m.clone(), cs.clone());
