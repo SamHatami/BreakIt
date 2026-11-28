@@ -14,10 +14,12 @@ generated from them:
 | --- | --- | --- | --- |
 | Girder | B | two points | a straight beam cut into members of at most 1.5 m (`kit::PANEL`), so it carries a road and other parts can connect along it; clicks chain |
 | Truss | T | its two bottom ends | a Warren truss standing up in the vertical plane through them, about an eighth of its length deep (`kit::truss_depth`: 2 m up to 16 m long, 3.75 m at 30 m, at most 4 m) with panels about 0.8 of its depth (`kit::truss_panel`: 1.5 to 3 m); diagonals one standard size lighter |
-| Road deck | R | two parts, one each side of the road | a cross girder between every pair of facing bottom connections and zig-zag plan bracing (lighter) |
-| Pier | P | foot, then top | one column |
+| Truss below | U | its two top ends | the same truss hanging down, for a deck bridge with the trusses under the road |
+| Road deck | R | two parts, one each side of the road | a cross girder between every pair of facing connections along the chord through the parts' ends (the bottom chord of a truss, the top chord of a truss below, all of a girder) and zig-zag plan bracing (lighter) |
+| Pier | P | foot, then top | one column or tower |
+| Main cable | M | two tower tops | a suspension cable sagging a tenth of its span (less if what it carries is close below), with a tie-rod hanger straight down to every connection under it (`kit::suspension`); Ø60 steel cable |
 | Brace | V | two points | one lighter bar; clicks chain |
-| Cable | K | two points | a steel tie rod (the sheet's material if steel is not allowed) |
+| Cable | K | two points | a steel tie rod (the sheet's material if steel is not allowed), e.g. a backstay from a tower top to a cable anchor |
 
 - Ends snap to foundations (a part's end there bears on it and gets the
   foundation's support) and to connections of parts already placed, so

@@ -184,7 +184,7 @@ pub fn cursor_hint(tool: &BuildTool, design: &Design) -> Option<(String, String,
                         Some(l) if l < 1e-3 => None,
                         Some(l) => {
                             let out = tool
-                                .preview(p)
+                                .preview(p, &design.nodes)
                                 .iter()
                                 .any(|b| !tool.inside(b.a) || !tool.inside(b.b));
                             s(
@@ -504,7 +504,7 @@ fn draw_build_guides(
         top.sphere(Isometry3d::from_translation(p), r * 0.6, ACCENT);
         ring(&mut top, cam, p, r * 1.4, ACCENT);
         if let Some(to) = tool.cursor {
-            let bars = tool.preview(to);
+            let bars = tool.preview(to, &design.nodes);
             let bad = tool.outside
                 || to.distance(p) < 1e-3
                 || bars.iter().any(|b| !tool.inside(b.a) || !tool.inside(b.b));

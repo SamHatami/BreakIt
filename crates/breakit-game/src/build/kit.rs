@@ -12,9 +12,15 @@
 //!   the vertical plane through them. A longer truss is deeper (about an
 //!   eighth of its length, [`truss_depth`]) and has longer panels, about
 //!   as long as it is deep ([`truss_panel`]), as real trusses do.
+//! - **Truss below**: the same truss hanging down from its two top ends,
+//!   for a deck bridge with the truss under the road.
 //! - **Deck**: a road deck between two parts the player picks (two trusses
-//!   or two girders either side of the road): a cross girder at every
-//!   pair of matching panel points along their bottom, and plan bracing.
+//!   or two girders either side of the road, or two trusses below it): a
+//!   cross girder at every pair of matching panel points along the chord
+//!   through the parts' ends, and plan bracing.
+//! - **Main cable**: a suspension cable between two tower tops, sagging
+//!   about a tenth of its span, with a hanger down to every connection
+//!   under it ([`suspension`]).
 //! - **Pier**, **Brace**, **Cable**: one member between the two ends. A
 //!   cable is a tie rod.
 //!
@@ -55,18 +61,22 @@ pub enum Shape {
     #[default]
     Girder,
     Truss,
+    TrussBelow,
     Deck,
     Pier,
+    MainCable,
     Brace,
     Cable,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 6] = [
+    pub const ALL: [Shape; 8] = [
         Shape::Girder,
         Shape::Truss,
+        Shape::TrussBelow,
         Shape::Deck,
         Shape::Pier,
+        Shape::MainCable,
         Shape::Brace,
         Shape::Cable,
     ];
@@ -75,8 +85,10 @@ impl Shape {
         match self {
             Shape::Girder => "Girder",
             Shape::Truss => "Truss",
+            Shape::TrussBelow => "Truss below",
             Shape::Deck => "Road deck",
             Shape::Pier => "Pier",
+            Shape::MainCable => "Main cable",
             Shape::Brace => "Brace",
             Shape::Cable => "Cable",
         }
@@ -86,8 +98,10 @@ impl Shape {
         match self {
             Shape::Girder => "B",
             Shape::Truss => "T",
+            Shape::TrussBelow => "U",
             Shape::Deck => "R",
             Shape::Pier => "P",
+            Shape::MainCable => "M",
             Shape::Brace => "V",
             Shape::Cable => "K",
         }
@@ -98,10 +112,16 @@ impl Shape {
         match self {
             Shape::Girder => "A straight beam. Click where it starts, then where it ends.",
             Shape::Truss => "A truss standing up between two points: click its two bottom ends.",
+            Shape::TrussBelow => {
+                "A truss hanging under the road: click its two top ends, the road goes on it."
+            }
             Shape::Deck => {
                 "The road between two trusses or girders: click one side, then the other."
             }
-            Shape::Pier => "A column: click its foot, then its top.",
+            Shape::Pier => "A column or a tower: click its foot, then its top.",
+            Shape::MainCable => {
+                "A suspension cable: click two tower tops. It sags between them and hangs the girders below on hangers."
+            }
             Shape::Brace => "One bar between two connections, to stiffen what you built.",
             Shape::Cable => "A steel tie that only pulls: click its two ends.",
         }
@@ -120,8 +140,10 @@ pub enum Role {
     Main,
     /// Lighter members: truss diagonals, deck bracing.
     Light,
-    /// A cable.
+    /// A cable: hangers, stays, tie rods.
     Tie,
+    /// A suspension bridge's main cable.
+    MainCable,
 }
 
 /// A member of a part, between two points.
@@ -149,7 +171,9 @@ pub fn bars(shape: Shape, a: Vec3, b: Vec3) -> Vec<Bar> {
             .windows(2)
             .map(|w| Bar::new(w[0], w[1], Role::Main))
             .collect(),
-        Shape::Truss => truss(a, b),
+        Shape::Truss => truss(a, b, false),
+        Shape::TrussBelow => truss(a, b, true),
+        Shape::MainCable => suspension(a, b, &[]),
         Shape::Pier | Shape::Brace => vec![Bar::new(
             a,
             b,
@@ -161,6 +185,16 @@ pub fn bars(shape: Shape, a: Vec3, b: Vec3) -> Vec<Bar> {
         )],
         Shape::Cable => vec![Bar::new(a, b, Role::Tie)],
         Shape::Deck => Vec::new(),
+    }
+}
+
+/// The bars of a part placed by two points on a design whose connections
+/// are `points`: a main cable hangs the ones under it, every other part is
+/// [`bars`].
+pub fn bars_on(shape: Shape, a: Vec3, b: Vec3, points: &[Vec3]) -> Vec<Bar> {
+    match shape {
+        Shape::MainCable if a.distance(b) > 1e-3 => suspension(a, b, points),
+        _ => bars(shape, a, b),
     }
 }
 
@@ -182,14 +216,14 @@ fn truss_up(a: Vec3, b: Vec3) -> Vec3 {
     }
 }
 
-/// A Warren truss: bottom chord from `a` to `b`, top chord
-/// [`truss_depth`] above it between the bottom panel points, diagonals
-/// down to each.
-fn truss(a: Vec3, b: Vec3) -> Vec<Bar> {
+/// A Warren truss: a chord from `a` to `b`, the other chord
+/// [`truss_depth`] above it (or below it, `down`) between the first
+/// chord's panel points, diagonals to each.
+fn truss(a: Vec3, b: Vec3, down: bool) -> Vec<Bar> {
     let length = a.distance(b);
     let depth = truss_depth(length);
     let bottom = cut(a, b, truss_panel(length));
-    let up = truss_up(a, b) * depth;
+    let up = truss_up(a, b) * if down { -depth } else { depth };
     let top: Vec<Vec3> = bottom
         .windows(2)
         .map(|w| (w[0] + w[1]) * 0.5 + up)
@@ -208,13 +242,95 @@ fn truss(a: Vec3, b: Vec3) -> Vec<Bar> {
     out
 }
 
-/// The connections a deck can hang from on one side: the lowest points of
-/// the part (its bottom chord, or all of a girder), with their direction.
+/// The connections a deck can rest on along one side: the chord through
+/// the part's ends, which has the most connections at one level (the
+/// bottom chord of a truss, the top chord of a truss below, all of a
+/// girder). On a tie the lower level wins.
 fn deck_side(points: &[Vec3]) -> Vec<Vec3> {
-    let Some(low) = points.iter().map(|p| p.y).reduce(f32::min) else {
+    let mut levels: Vec<f32> = points.iter().map(|p| p.y).collect();
+    levels.sort_by(f32::total_cmp);
+    levels.dedup_by(|a, b| (*a - *b).abs() < 0.3);
+    let at = |y: f32| points.iter().filter(|p| (p.y - y).abs() < 0.3).count();
+    let Some(best) = levels
+        .iter()
+        .copied()
+        .max_by(|a, b| at(*a).cmp(&at(*b)).then(b.total_cmp(a)))
+    else {
         return Vec::new();
     };
-    points.iter().copied().filter(|p| p.y < low + 0.3).collect()
+    points
+        .iter()
+        .copied()
+        .filter(|p| (p.y - best).abs() < 0.3)
+        .collect()
+}
+
+/// Sag of a main cable over its span, as a fraction of the span.
+pub const CABLE_SAG: f32 = 0.1;
+/// The lowest a main cable comes above the connections it carries, m.
+const CABLE_CLEAR: f32 = 0.6;
+
+/// A suspension cable between two tower tops `a` and `b`: a parabola
+/// sagging [`CABLE_SAG`] of its span (less where the connections it
+/// carries are close below), with a hanger straight down to every
+/// connection in `below` that lies under it in plan. Without any, the
+/// cable is cut every [`MAX_TRUSS_PANEL`].
+pub fn suspension(a: Vec3, b: Vec3, below: &[Vec3]) -> Vec<Bar> {
+    let flat = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+    let span = flat.length();
+    if span < 1.0 {
+        return Vec::new();
+    }
+    let dir = flat / span;
+    let along = |p: Vec3| (p - a).dot(dir);
+    let off = |p: Vec3| {
+        let d = p - a;
+        Vec3::new(d.x, 0.0, d.z) - dir * along(p)
+    };
+    let chord_y = |t: f32| a.y + (b.y - a.y) * t / span;
+    // Connections under the cable, away from the towers.
+    let mut under: Vec<(f32, Vec3)> = below
+        .iter()
+        .copied()
+        .filter(|&p| {
+            let t = along(p);
+            off(p).length() < 0.6 && t > 0.5 && t < span - 0.5 && p.y < chord_y(t) - 1.0
+        })
+        .map(|p| (along(p), p))
+        .collect();
+    under.sort_by(|u, v| u.0.total_cmp(&v.0));
+    under.dedup_by(|u, v| (u.0 - v.0).abs() < 0.3);
+    // Sag: a tenth of the span, but clear of everything it carries.
+    let mut sag = CABLE_SAG * span;
+    for &(t, p) in &under {
+        let shape = 4.0 * t * (span - t) / (span * span);
+        if shape > 1e-3 {
+            sag = sag.min((chord_y(t) - p.y - CABLE_CLEAR) / shape);
+        }
+    }
+    let sag = sag.max(0.0);
+    let on_cable = |t: f32| {
+        let y = chord_y(t) - sag * 4.0 * t * (span - t) / (span * span);
+        let p = a + dir * t;
+        Vec3::new(p.x, y, p.z)
+    };
+    let stations: Vec<f32> = if under.is_empty() {
+        let n = (span / MAX_TRUSS_PANEL).ceil().max(2.0) as usize;
+        (1..n).map(|i| span * i as f32 / n as f32).collect()
+    } else {
+        under.iter().map(|u| u.0).collect()
+    };
+    let mut pts = vec![a];
+    pts.extend(stations.iter().map(|&t| on_cable(t)));
+    pts.push(b);
+    let mut out: Vec<Bar> = pts
+        .windows(2)
+        .map(|w| Bar::new(w[0], w[1], Role::MainCable))
+        .collect();
+    for (k, &(_, p)) in under.iter().enumerate() {
+        out.push(Bar::new(pts[k + 1], p, Role::Tie));
+    }
+    out
 }
 
 /// A road deck between two parts, given each part's connection points:
@@ -347,6 +463,57 @@ mod tests {
         // Two parts that don't face each other give nothing.
         let far: Vec<Vec3> = vec![Vec3::new(20.0, 0.0, 0.0), Vec3::new(25.0, 0.0, 0.0)];
         assert!(deck(&side(-2.25), &far).is_empty());
+    }
+
+    #[test]
+    fn a_truss_below_hangs_from_its_top_ends_and_carries_a_deck() {
+        let side = |z: f32| -> Vec<Vec3> {
+            bars(
+                Shape::TrussBelow,
+                Vec3::new(-15.0, 0.0, z),
+                Vec3::new(15.0, 0.0, z),
+            )
+            .iter()
+            .flat_map(|b| [b.a, b.b])
+            .collect()
+        };
+        let low = side(-2.25).iter().map(|p| p.y).fold(0.0, f32::min);
+        assert!((low + 3.75).abs() < 1e-4);
+        // The deck sits on the top chords, at road level.
+        let d = deck(&side(-2.25), &side(2.25));
+        assert_eq!(d.iter().filter(|b| b.role == Role::Main).count(), 11);
+        assert!(d.iter().all(|b| b.a.y.abs() < 1e-4 && b.b.y.abs() < 1e-4));
+    }
+
+    #[test]
+    fn a_main_cable_sags_between_towers_and_hangs_the_girder() {
+        let (a, b) = (Vec3::new(-15.0, 8.0, -2.25), Vec3::new(15.0, 8.0, -2.25));
+        let girder: Vec<Vec3> = bars(
+            Shape::Girder,
+            Vec3::new(-15.0, 0.0, -2.25),
+            Vec3::new(15.0, 0.0, -2.25),
+        )
+        .iter()
+        .flat_map(|b| [b.a, b.b])
+        .collect();
+        let c = suspension(a, b, &girder);
+        let hangers: Vec<&Bar> = c.iter().filter(|b| b.role == Role::Tie).collect();
+        // A hanger to every girder connection but the two at the towers.
+        assert_eq!(hangers.len(), 19);
+        assert!(hangers
+            .iter()
+            .all(|h| (h.a.x - h.b.x).abs() < 1e-4 && h.b.y.abs() < 1e-4));
+        let lowest = c
+            .iter()
+            .filter(|b| b.role == Role::MainCable)
+            .map(|b| b.a.y.min(b.b.y))
+            .fold(f32::MAX, f32::min);
+        assert!((lowest - 5.0).abs() < 0.05, "{lowest}");
+        assert_eq!(c.iter().filter(|b| b.role == Role::MainCable).count(), 20);
+        // On its own the cable still sags, cut into short pieces.
+        let alone = bars(Shape::MainCable, a, b);
+        assert!(alone.iter().all(|b| b.role == Role::MainCable));
+        assert!(alone.iter().any(|b| b.a.y < 6.0));
     }
 
     #[test]

@@ -533,6 +533,6 @@ mod tests {
             .sources
             .iter()
             .filter(|s| s.kind == AmbientKind::Hvac)
-            .all(|s| s.position.unwrap().y > 100.0));
+            .all(|s| s.position.unwrap().y > 40.0));
     }
 }

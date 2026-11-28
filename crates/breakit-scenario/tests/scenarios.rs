@@ -107,7 +107,7 @@ fn limits_report_each_problem_in_plain_words() {
     let s = bridge();
     let mut st = sound_bridge();
     // Off the build area (above it, beside the road).
-    let far = st.add_node(Vec3::new(0.0, 9.0, -3.0));
+    let far = st.add_node(Vec3::new(0.0, 15.0, -3.0));
     st.add_member(far, 7, Material::steel(), Section::tube(0.03, 0.003));
     // A support between the banks, and a fixed one on a pin bearing.
     st.add_support(Support::pinned(3));

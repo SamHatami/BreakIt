@@ -17,7 +17,7 @@ pub const GRID_MINOR: f32 = 0.5;
 pub const GRID_MAJOR_EVERY: i32 = 4;
 
 /// Depth of the basin below the playing surface, world units.
-pub const BASIN_DEPTH: f32 = 4.0;
+pub const BASIN_DEPTH: f32 = 5.5;
 
 /// What a scenario puts in the table.
 pub trait TableInsert: Send + Sync + 'static {
@@ -365,10 +365,11 @@ pub struct Ravine {
 impl Default for Ravine {
     fn default() -> Self {
         // B-01: a 30 m road bridge on foundations at x = +-15, half a
-        // metre back from the bank edges. Real size, like the trucks.
+        // metre back from the bank edges, deep enough for a truss under
+        // the road. Real size, like the trucks.
         Self {
             gap: 29.0,
-            depth: 3.6,
+            depth: 5.0,
         }
     }
 }

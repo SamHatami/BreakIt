@@ -299,7 +299,10 @@ fn spawn_site(
             .map(|&j| v3(def.anchors[j].position))
             .sum::<Vec3>()
             / group.len() as f32;
+        // B-01 names its cable anchor blocks WA1, EA2...
+        let cable = a.name.get(1..2) == Some("A");
         let what = match (a.kind, group.len()) {
+            _ if cable => "Cable anchor: tie a cable here".to_string(),
             (bs::AnchorKind::Pinned, 1) => "Foundation (pin): support here".to_string(),
             (bs::AnchorKind::Pinned, n) => format!("{n} foundations (pins): support here"),
             (bs::AnchorKind::Fixed, _) => "Foundation (fixed): support here".to_string(),
@@ -923,7 +926,9 @@ mod tests {
     fn anchor_labels_group_each_bank() {
         let s = catalogue().into_iter().find(|s| s.id == "B-01").unwrap();
         let groups = anchor_groups(&s.def.anchors);
-        assert_eq!(groups.len(), 2);
-        assert!(groups.iter().all(|g| g.len() == 3));
+        // The bridge seats on each bank, and the four cable anchor blocks.
+        let mut sizes: Vec<usize> = groups.iter().map(|g| g.len()).collect();
+        sizes.sort();
+        assert_eq!(sizes, vec![1, 1, 1, 1, 3, 3]);
     }
 }

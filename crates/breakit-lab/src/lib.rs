@@ -68,9 +68,9 @@ pub struct LabSettings {
 impl Default for LabSettings {
     fn default() -> Self {
         Self {
-            model_scale: 10.0,
+            model_scale: 5.0,
             table_at: Vec2::new(4.0, 5.0),
-            table_height: 0.86,
+            table_height: 1.3,
             hall: HallSpec::default(),
             seed: 0xB2EA_4C17,
             quality: LabQuality::default(),
@@ -378,6 +378,7 @@ mod tests {
         let t = PlayTable::default();
         // The clear floor round the table, in lab metres.
         let half = s.clear_floor_half(t.size) / s.model_scale;
+        let mut bad = Vec::new();
         for (mat, buf) in &hall.bufs {
             if matches!(
                 mat,
@@ -388,12 +389,19 @@ mod tests {
             for p in &buf.positions {
                 let d = Vec2::new(p[0], p[2]) - s.table_at;
                 let low = p[1] < s.hall.crane_rail - 1.0;
-                assert!(
-                    !(low && d.x.abs() < half.x && d.y.abs() < half.y),
-                    "{mat:?} at {p:?} stands where the table goes"
-                );
+                if low && d.x.abs() < half.x && d.y.abs() < half.y {
+                    bad.push(format!("{mat:?} {:.0} {:.0}", p[0], p[2]));
+                }
             }
         }
+        bad.sort();
+        bad.dedup();
+        assert!(
+            bad.is_empty(),
+            "{} vertices stand where the table goes, e.g. {:?}",
+            bad.len(),
+            &bad[..bad.len().min(400)]
+        );
     }
 
     #[test]
@@ -414,6 +422,6 @@ mod tests {
     fn world_origin_is_the_table_top() {
         let s = LabSettings::default();
         assert_eq!(s.lab_to_world(s.lab_origin()), Vec3::ZERO);
-        assert!((s.floor_y() + 8.6).abs() < 1e-4);
+        assert!((s.floor_y() + 6.5).abs() < 1e-4);
     }
 }

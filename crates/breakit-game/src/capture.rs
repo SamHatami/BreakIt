@@ -12,6 +12,8 @@
 //! test (a deck gap, a node out of bounds, a loose bar) and stops after
 //! the build shot.
 //! `BREAKIT_SHEET=F-01` walks the flume sheet with a jetty instead.
+//! `BREAKIT_BRIDGE=deck` or `suspension` builds B-01 with trusses under the
+//! road or as a suspension bridge.
 
 use std::path::PathBuf;
 
@@ -22,7 +24,7 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use crate::analysis::Simulation;
 use crate::build::BuildTool;
 use crate::camera::OrbitCamera;
-use crate::design::{BeamKind, Design};
+use crate::design::{BeamKind, BridgeStyle, Design};
 use crate::flow::{Screen, UiAction};
 use crate::scenario::{Sheets, TestRecord};
 use crate::ui::theme::Themes;
@@ -138,8 +140,14 @@ fn capture_script(
                 build_plank(&mut design);
             } else {
                 // Placed from the kit, as a player does: two trusses and
-                // the road deck between them.
-                design.place_road_bridge(chord);
+                // the road deck between them, or `BREAKIT_BRIDGE=deck`
+                // (trusses under the road) or `suspension`.
+                let style = match std::env::var("BREAKIT_BRIDGE").as_deref() {
+                    Ok("deck") => BridgeStyle::Deck,
+                    Ok("suspension") => BridgeStyle::Suspension,
+                    _ => BridgeStyle::Through,
+                };
+                design.place_bridge(style, chord);
                 if faulty() {
                     // Missing deck nodes leave a gap the wheels fall
                     // through, one bar pokes out of the build area and

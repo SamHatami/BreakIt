@@ -83,8 +83,8 @@ pub fn build(spec: &HallSpec) -> Scenery {
     frames(&mut s, spec);
     secondary(&mut s, spec);
     cladding(&mut s, spec);
-    crane(&mut s, spec, -6.0, 2.5);
-    s.anchor(Anchor::CraneHook, Vec3::new(-6.0, 4.5, 2.5));
+    crane(&mut s, spec, -14.5, -3.5);
+    s.anchor(Anchor::CraneHook, Vec3::new(-14.5, 4.5, -3.5));
     lamps(&mut s, spec);
     control_room(&mut s, spec);
     let (hx, hz) = spec.half();
@@ -142,7 +142,7 @@ fn floor(s: &mut Scenery, spec: &HallSpec) {
         );
     }
     // Strong floor: steel plates with anchor points, under the test rigs.
-    let (min, max) = (Vec3::new(-14.0, -0.02, -6.0), Vec3::new(-2.0, 0.006, 1.0));
+    let (min, max) = (Vec3::new(-20.0, -0.02, -7.5), Vec3::new(-8.0, 0.006, 0.0));
     s.m(Mat::FloorSteel).aabb(min, max);
     let dark = s.m(Mat::Dark);
     let mut x = min.x + 0.5;
