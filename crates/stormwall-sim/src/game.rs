@@ -11,6 +11,8 @@
 
 use std::collections::VecDeque;
 
+use crate::bodies::standin::{self, Owner};
+use crate::bodies::Bodies;
 use crate::coast::Coast;
 use crate::shore::{line_cells, Shore, ShoreEvent};
 use crate::storm::Storm;
@@ -106,6 +108,10 @@ pub struct Game {
     pub shore: Shore,
     /// The town.
     pub town: Town,
+    /// Everything breakable in it as rigid bodies.
+    pub bodies: Bodies,
+    /// What each of the bodies' assemblies stands for in the town.
+    pub owners: Vec<Owner>,
     /// Building stock.
     pub stock: Materials,
     /// Crews; each works on one order at a time.
@@ -140,10 +146,17 @@ impl Game {
         let coast = Coast::new(seed);
         let town = Town::generate(&coast, seed);
         let mut shore = Shore::new(coast, dx);
-        apply_obstacles(&mut shore, &town);
+        // Until the town builds its own assemblies, stand-ins from its
+        // buildings and roads.
+        let (assemblies, owners): (Vec<_>, Vec<_>) =
+            standin::assemblies(&town, &shore, seed).into_iter().unzip();
+        let bodies = Bodies::new(&shore, assemblies);
+        bodies.apply_obstacles(&mut shore);
         Self {
             shore,
             town,
+            bodies,
+            owners,
             stock: Materials::new(500, 260, 420, 160),
             crews: 4,
             orders: VecDeque::new(),
@@ -339,16 +352,31 @@ impl Game {
         };
         while self.carry >= self.water_dt {
             self.carry -= self.water_dt;
-            apply_obstacles(&mut self.shore, &self.town);
+            self.bodies.apply_obstacles(&mut self.shore);
             let storm = storm_t.map(|t| (&self.storm, t));
             let ev = self.shore.step(self.water_dt, storm);
             self.events.extend(ev);
+            let ev = self.bodies.step(&mut self.shore, self.water_dt);
+            self.events.extend(ev);
+            self.sync_town();
             self.town.step(&self.shore, self.water_dt);
         }
         if let Phase::Storm { t } = self.phase {
             self.track_peak();
             if self.storm.over(t) {
                 self.finish_storm();
+            }
+        }
+    }
+
+    /// Copies the bodies' damage into the town: a building is collapsed
+    /// once most of its mass has broken away.
+    fn sync_town(&mut self) {
+        for (k, o) in self.owners.iter().enumerate() {
+            if let Owner::Building(i) = *o {
+                if let Some(b) = self.town.buildings.get_mut(i) {
+                    b.damage = (self.bodies.damage(k) as f64 / 0.5).min(1.0);
+                }
             }
         }
     }
@@ -462,18 +490,6 @@ impl Materials {
             self.stone.min(o.stone),
             self.concrete.min(o.concrete),
         )
-    }
-}
-
-fn apply_obstacles(shore: &mut Shore, town: &Town) {
-    shore.obstacles.fill(0.0);
-    let g = shore.grid();
-    let depth = shore.water.solver.depth().to_vec();
-    for (x, z, per_metre) in town.obstacles() {
-        if let Some((i, j)) = g.cell_at(x, z) {
-            let c = g.c(i, j);
-            shore.obstacles[c] += per_metre * depth[c].min(6.0);
-        }
     }
 }
 

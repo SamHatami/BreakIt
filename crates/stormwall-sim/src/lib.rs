@@ -4,6 +4,7 @@
 //! town behind the wall. The Bevy game in `crates/stormwall` draws and
 //! drives this. See `docs/stormwall.md`.
 
+pub mod bodies;
 pub mod coast;
 pub mod game;
 pub mod noise;

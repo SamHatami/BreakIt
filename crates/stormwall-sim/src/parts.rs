@@ -80,7 +80,8 @@ impl Stuff {
             Stuff::Timber => 480.0,
             Stuff::Masonry => 1900.0,
             Stuff::Concrete => 2400.0,
-            Stuff::Roof => 900.0,
+            // A solid wedge stands for tiles on battens over an attic.
+            Stuff::Roof => 150.0,
             Stuff::Glass => 2500.0,
             // A car's body box is mostly air.
             Stuff::Steel => 350.0,

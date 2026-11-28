@@ -414,6 +414,57 @@ fn mode_index(m: FailureMode) -> usize {
     }
 }
 
+/// Health a tile loses per second per unit of impact utilisation over 1.
+const IMPACT_RATE: f64 = 8.0;
+
+impl WallSpec {
+    /// The horizontal force a tile `length` metres long takes from a body
+    /// hitting or leaning on it before it starts to give, N: the hold of
+    /// its weight on the ground (gravity walls, rock) or of its posts.
+    pub fn impact_capacity(&self, length: f64, friction: f64, state: &TileState) -> f64 {
+        let fitness = 0.35 + 0.65 * state.health.clamp(0.0, 1.0);
+        let per_metre = match self.holding {
+            Holding::Gravity { grip, .. } => grip * friction * self.weight(),
+            Holding::Posts { moment, soil, .. } => moment.min(soil) / (0.5 * self.height).max(0.1),
+            Holding::Armour { .. } => friction * self.weight(),
+        };
+        per_metre * length * fitness
+    }
+
+    /// A body pushes on a tile `length` metres long with `force` (N,
+    /// horizontal) for `dt` seconds: past the tile's capacity it loses
+    /// health. Returns the health lost.
+    pub fn hit(
+        &self,
+        force: f64,
+        length: f64,
+        friction: f64,
+        state: &mut TileState,
+        dt: f64,
+    ) -> f64 {
+        if state.breached() {
+            return 0.0;
+        }
+        let u = force / self.impact_capacity(length, friction, state).max(1.0);
+        state.utilisation = state.utilisation.max(u);
+        if u <= 1.0 {
+            return 0.0;
+        }
+        let d = (IMPACT_RATE * (u - 1.0) * dt).min(state.health);
+        state.health -= d;
+        let mode = match self.holding {
+            Holding::Gravity { .. } => FailureMode::Sliding,
+            Holding::Posts { .. } => FailureMode::Bending,
+            Holding::Armour { .. } => FailureMode::Armour,
+        };
+        state.damage_by[mode_index(mode)] += d;
+        if state.health < 1e-6 {
+            state.health = 0.0;
+        }
+        d
+    }
+}
+
 impl WallSpec {
     /// Utilisation of a tile in each mode that applies, for a load, on
     /// ground with friction `friction` (that scours if `scours`), at the
@@ -602,6 +653,24 @@ mod tests {
             s.wear(&load, 0.5, false, &mut st, 0.1);
         }
         assert!(st.health > 0.95, "health {}", st.health);
+    }
+
+    #[test]
+    fn a_heavy_blow_breaks_sandbags_but_not_concrete() {
+        // A 3 t car at 3 m/s stopped in a step: about 270 kN.
+        let f = 3000.0 * 3.0 * 30.0;
+        let mut bags = TileState::default();
+        let mut wall = TileState::default();
+        for _ in 0..3 {
+            WallKind::Sandbags
+                .spec()
+                .hit(f, 2.5, 0.5, &mut bags, 1.0 / 30.0);
+            WallKind::Concrete
+                .spec()
+                .hit(f, 2.5, 0.5, &mut wall, 1.0 / 30.0);
+        }
+        assert!(bags.health < 0.5, "sandbags {}", bags.health);
+        assert_eq!(wall.health, 1.0);
     }
 
     #[test]
