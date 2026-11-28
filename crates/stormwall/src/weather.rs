@@ -762,7 +762,10 @@ fn lightning(
 ) {
     let dt = time.delta_secs().min(0.05);
     let game = &sim.game;
-    let mut strike = calls.read().count() > 0;
+    // A strike asked for always comes; the storm's own wait for the last
+    // one to finish flickering.
+    let called = calls.read().count() > 0;
+    let mut strike = false;
     // The storm's own strikes: every few seconds around the peak.
     if let Phase::Storm { t } = game.phase {
         let step = (t - state.last_t.unwrap_or(t)).max(0.0);
@@ -779,7 +782,7 @@ fn lightning(
         state.last_t = None;
     }
     let (mesh, mut shown) = bolt.into_inner();
-    if strike && state.age.is_none_or(|a| a > 0.35) {
+    if called || (strike && state.age.is_none_or(|a| a > 0.35)) {
         let eye = rig.transform().translation;
         let (camera, view) = *cam;
         let at = strike_point(camera, view, eye, &game.shore, &mut state.dice);
