@@ -9,8 +9,8 @@ to people too.
 ```
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --release --no-default-features -p breakit-core -p breakit-mesh -p breakit-parts -p breakit-scenario -p breakit-audio -p breakit-playground
-cargo test -p breakit-game -p breakit-render -p breakit-lab
+cargo test --release --no-default-features -p breakit-core -p breakit-mesh -p breakit-parts -p breakit-scenario -p breakit-audio -p breakit-playground -p stormwall-sim
+cargo test -p breakit-game -p breakit-render -p breakit-lab -p stormwall
 cargo run --release --no-default-features -p breakit-core --example gate   # after solver changes
 ```
 
