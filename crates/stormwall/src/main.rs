@@ -9,6 +9,7 @@
 //! `STORMWALL_CAPTURE=<dir>` plays a scripted round headless and saves
 //! stills (see `capture.rs`).
 
+mod bodies;
 mod build;
 mod camera;
 mod capture;
@@ -42,6 +43,7 @@ fn main() {
             ..default()
         }))
         .add_plugins((
+            bodies::BodiesPlugin,
             build::BuildPlugin,
             camera::CameraPlugin,
             capture::CapturePlugin,
