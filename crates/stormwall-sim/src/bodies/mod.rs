@@ -257,6 +257,11 @@ impl EventHandler for Contacts {
     fn handle_soft_body_tear_event(&self, _soft_bodies: &SoftBodySet, _event: &SoftBodyTearEvent) {}
 }
 
+/// Loose pieces of at most this many parts count as small debris.
+const DEBRIS_PARTS: usize = 2;
+/// Small debris kept at most; the oldest beyond it is retired.
+const MAX_DEBRIS: usize = 400;
+
 /// Every breakable thing as rigid bodies.
 pub struct Bodies {
     world: PhysicsWorld,
@@ -1211,6 +1216,29 @@ impl Bodies {
             let t = b.translation();
             if t.y < -40.0 || t.x < x0 || t.x > x1 || t.z < z0 || t.z > z1 {
                 let body = c.body;
+                for &p in &self.clusters[ci].parts.clone() {
+                    self.parts[p as usize].lost = true;
+                }
+                self.world.remove_body(body);
+                self.clusters[ci].gone = true;
+            }
+        }
+
+        // Too much small debris: the oldest pieces go (they have drifted
+        // off or sunk by then), which keeps the cost of a town coming
+        // apart bounded.
+        let small: Vec<usize> = (0..self.clusters.len())
+            .filter(|&ci| {
+                let c = &self.clusters[ci];
+                !c.gone
+                    && !c.anchored
+                    && c.parts.len() <= DEBRIS_PARTS
+                    && self.asm[c.asm as usize].main as usize != ci
+            })
+            .collect();
+        if small.len() > MAX_DEBRIS {
+            for &ci in &small[..small.len() - MAX_DEBRIS] {
+                let body = self.clusters[ci].body;
                 for &p in &self.clusters[ci].parts.clone() {
                     self.parts[p as usize].lost = true;
                 }
