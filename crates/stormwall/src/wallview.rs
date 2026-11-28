@@ -103,7 +103,30 @@ fn redraw(
         } else {
             -Vec3::Z
         };
-        draw_tile(&mut buf, tile, centre, &arms, sea, dx, c as u32);
+        match tile.guide {
+            // Drawn along a line: one piece laid along it, as long as the
+            // line runs through this cell, so slants and curves are smooth.
+            Some((at, dir)) if !tile.state.breached() && tile.built > 0.0 => {
+                let d = Vec3::new(dir[0] as f32, 0.0, dir[1] as f32);
+                let span = dx / (d.x.abs() + d.z.abs()).max(1.0);
+                let ground = shore.ground[c] as f32;
+                let at = Vec3::new(at[0] as f32, ground, at[1] as f32);
+                let h = tile.kind.spec().height as f32 * tile.built as f32;
+                piece(
+                    &mut buf,
+                    tile.kind,
+                    at,
+                    d,
+                    sea,
+                    0.5 * span + 0.12,
+                    h,
+                    tile.state.health,
+                    tile.built as f32,
+                    c as u32,
+                );
+            }
+            _ => draw_tile(&mut buf, tile, centre, &arms, sea, dx, c as u32),
+        }
     }
     if let Some(mut mesh) = meshes.get_mut(&q.0) {
         buf.write(&mut mesh);
@@ -184,7 +207,7 @@ fn draw_tile(
 
 /// A run of wall centred on `at` along `dir` (unit, in the ground
 /// plane), `half` long each way.
-fn piece(
+pub fn piece(
     m: &mut FlatMesh,
     kind: WallKind,
     at: Vec3,

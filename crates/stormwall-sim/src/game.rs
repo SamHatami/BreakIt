@@ -69,6 +69,9 @@ pub struct Order {
 pub struct Plan {
     /// Cells it would build on (only the ones that can take a tile).
     pub cells: Vec<usize>,
+    /// For each of `cells`, the point of the drawn line nearest it and the
+    /// line's direction there.
+    pub guides: Vec<([f64; 2], [f64; 2])>,
     /// Cells on the line that cannot, with why.
     pub blocked: Vec<(usize, &'static str)>,
     /// Materials for all of it.
@@ -169,28 +172,81 @@ impl Game {
     /// What a wall of `kind` from cell `a` to cell `b` would take.
     pub fn plan(&self, a: usize, b: usize, kind: WallKind) -> Plan {
         let g = self.shore.grid();
-        let at = |c: usize| ((c % g.nx) as i32, (c / g.nx) as i32);
+        let at = |c: usize| {
+            let (x, z) = g.centre(c % g.nx, c / g.nx);
+            [x, z]
+        };
+        self.plan_path(&[at(a), at(b)], kind)
+    }
+
+    /// What a wall of `kind` along the polyline `points` (world x, z)
+    /// would take: every cell the line passes through, without diagonal
+    /// gaps.
+    pub fn plan_path(&self, points: &[[f64; 2]], kind: WallKind) -> Plan {
+        let g = self.shore.grid();
         let spec = kind.spec();
         let mut plan = Plan {
             cells: Vec::new(),
+            guides: Vec::new(),
             blocked: Vec::new(),
             cost: Materials::default(),
             time: 0.0,
             affordable: true,
         };
-        for (i, j) in line_cells(at(a), at(b)) {
-            let c = g.c(i as usize, j as usize);
-            if self.orders.iter().any(|o| o.cell == c) {
-                plan.blocked.push((c, "already ordered"));
-                continue;
+        let cell = |p: [f64; 2]| {
+            let fx = ((p[0] - g.x0) / g.dx).floor().clamp(0.0, g.nx as f64 - 1.0);
+            let fz = ((p[1] - g.z0) / g.dx).floor().clamp(0.0, g.nz as f64 - 1.0);
+            (fx as i32, fz as i32)
+        };
+        let mut seen = std::collections::HashSet::new();
+        let segments: Vec<([f64; 2], [f64; 2])> = if points.len() == 1 {
+            vec![(points[0], points[0])]
+        } else {
+            points.windows(2).map(|w| (w[0], w[1])).collect()
+        };
+        for (p, q) in segments {
+            // Lay the wall from cell centre to cell centre: a 4-connected
+            // line advances one cell per step, so the guides share it out
+            // evenly, and segments that meet share an exact end.
+            let (a, b) = (cell(p), cell(q));
+            let centre = |(i, j): (i32, i32)| {
+                let (x, z) = g.centre(i as usize, j as usize);
+                [x, z]
+            };
+            let (ca, cb) = (centre(a), centre(b));
+            let d = [cb[0] - ca[0], cb[1] - ca[1]];
+            let len = d[0].hypot(d[1]);
+            let raw = [q[0] - p[0], q[1] - p[1]];
+            let dir = if len > 1e-6 {
+                [d[0] / len, d[1] / len]
+            } else if raw[0].hypot(raw[1]) > 1e-6 {
+                let l = raw[0].hypot(raw[1]);
+                [raw[0] / l, raw[1] / l]
+            } else {
+                [1.0, 0.0]
+            };
+            let cells = line_cells(a, b);
+            let steps = (cells.len().max(2) - 1) as f64;
+            for (k, (i, j)) in cells.into_iter().enumerate() {
+                let c = g.c(i as usize, j as usize);
+                if !seen.insert(c) {
+                    continue;
+                }
+                if self.orders.iter().any(|o| o.cell == c) {
+                    plan.blocked.push((c, "already ordered"));
+                    continue;
+                }
+                if let Some(why) = self.shore.cannot_build(c, kind) {
+                    plan.blocked.push((c, why));
+                    continue;
+                }
+                let s = k as f64 / steps * len;
+                plan.cells.push(c);
+                plan.guides
+                    .push(([ca[0] + dir[0] * s, ca[1] + dir[1] * s], dir));
+                plan.cost.add(&spec.cost);
+                plan.time += spec.build_time;
             }
-            if let Some(why) = self.shore.cannot_build(c, kind) {
-                plan.blocked.push((c, why));
-                continue;
-            }
-            plan.cells.push(c);
-            plan.cost.add(&spec.cost);
-            plan.time += spec.build_time;
         }
         plan.affordable = self.stock.covers(&plan.cost);
         plan
@@ -204,11 +260,14 @@ impl Game {
         }
         let spec = kind.spec();
         let mut n = 0;
-        for &c in &plan.cells {
+        for (k, &c) in plan.cells.iter().enumerate() {
             if self.shore.cannot_build(c, kind).is_some() || !self.stock.take(&spec.cost) {
                 continue;
             }
             self.shore.place(c, kind);
+            if let Some(t) = &mut self.shore.tiles[c] {
+                t.guide = plan.guides.get(k).copied();
+            }
             self.orders.push_back(Order {
                 cell: c,
                 kind,

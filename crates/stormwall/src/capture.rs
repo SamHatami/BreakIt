@@ -144,7 +144,7 @@ fn build_demo(sim: &mut Sim) {
     let mut x = coast.x.0 + 30.0;
     while x < coast.x.1 - 30.0 {
         let z = coast.shoreline(x) + coast.beach_width - 1.0;
-        let c = g.cell_at(x, z).expect("on the map");
+        let c = [x, z];
         if let Some(a) = last {
             let kind = if (x - coast.low_spot_x).abs() < 25.0 {
                 WallKind::Sandbags
@@ -155,7 +155,7 @@ fn build_demo(sim: &mut Sim) {
             } else {
                 WallKind::Concrete
             };
-            let plan = g.plan(a, c, kind);
+            let plan = g.plan_path(&[a, c], kind);
             g.order(&plan, kind);
         }
         last = Some(c);

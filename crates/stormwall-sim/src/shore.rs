@@ -32,6 +32,11 @@ pub struct Tile {
     pub state: TileState,
     /// The water on it last step.
     pub load: TileLoad,
+    /// The line it was drawn along, if any: the point on that line
+    /// nearest the cell centre and the line's direction (unit, x and z).
+    /// The renderer lays the wall along it, so a slanted or curved wall
+    /// looks smooth although the water sees cells.
+    pub guide: Option<([f64; 2], [f64; 2])>,
     /// Running mean and mean square of the level at its toe.
     toe_stats: (f64, f64),
 }
@@ -44,6 +49,7 @@ impl Tile {
             built: 0.0,
             state: TileState::default(),
             load: TileLoad::default(),
+            guide: None,
             toe_stats: (0.0, 0.0),
         }
     }

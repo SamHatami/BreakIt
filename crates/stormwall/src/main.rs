@@ -17,7 +17,9 @@ mod palette;
 mod sea;
 mod shapes;
 mod sim;
+mod spray;
 mod terrain;
+mod thumbs;
 mod wallview;
 
 use bevy::prelude::*;
@@ -48,7 +50,9 @@ fn main() {
             hud::HudPlugin,
             sea::SeaPlugin,
             sim::SimPlugin,
+            spray::SprayPlugin,
             terrain::TerrainPlugin,
+            thumbs::ThumbsPlugin,
             wallview::WallViewPlugin,
         ))
         .run();

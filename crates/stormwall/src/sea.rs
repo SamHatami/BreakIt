@@ -8,7 +8,7 @@ use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use stormwall_sim::Phase;
 
-use crate::palette::{hex, mix, DEEP, FOAM, MID, SHALLOW};
+use crate::palette::{hex, mix, shade, CREST, DEEP, FOAM, MID, SHALLOW};
 use crate::sim::{Sim, SimSet};
 use crate::terrain::FlatMesh;
 
@@ -123,14 +123,28 @@ fn spawn(
     commands.init_resource::<WaterBuf>();
 }
 
-fn water_colour(depth: f32, foam: f32, breaking: f32, speed: f32) -> [f32; 4] {
+/// Colour of a facet: by depth, lighter on crests and darker in troughs
+/// (`rise` m above the still level), white where it foams or breaks.
+fn water_colour(depth: f32, rise: f32, foam: f32, breaking: f32, speed: f32) -> [f32; 4] {
     let base = if depth < 2.0 {
         mix(hex(SHALLOW), hex(MID), depth / 2.0)
     } else {
         mix(hex(MID), hex(DEEP), ((depth - 2.0) / 9.0).min(1.0))
     };
-    let white = (foam * 0.8 + breaking * 0.9 + (speed - 2.5).max(0.0) * 0.12).min(1.0);
-    mix(base, hex(FOAM), white)
+    let lit = if rise > 0.0 {
+        mix(base, hex(CREST), (rise / 1.6).min(0.85))
+    } else {
+        mix(base, shade(hex(DEEP), 0.8), (-rise / 1.6).min(0.6))
+    };
+    let white = (foam * 0.75 + breaking * 0.9 + (speed - 2.5).max(0.0) * 0.12).min(1.0);
+    mix(lit, hex(FOAM), white)
+}
+
+/// Small animated facets on top of the simulated surface: purely for
+/// looks, stronger in the storm.
+pub fn chop(x: f32, z: f32, t: f32, amp: f32) -> f32 {
+    amp * ((0.31 * x + 1.3 * t).sin() * (0.27 * z - 1.1 * t).cos()
+        + 0.6 * (0.53 * x - 0.41 * z + 2.1 * t).sin())
 }
 
 fn draw_water(
@@ -192,9 +206,15 @@ fn draw_water(
     }
     // One vertex per cell centre; a quad between four centres.
     buf.clear();
+    let still = shore.still_level as f32;
+    let t = s.time() as f32;
+    let amp = 0.12 + 0.35 * storm_strength(&sim);
     let p = |i: usize, j: usize| {
         let (x, z) = g.centre(i, j);
-        Vec3::new(x as f32, level[g.c(i, j)], z as f32)
+        let c = g.c(i, j);
+        let calm = (depth[c] as f32 / 2.0).clamp(0.0, 1.0);
+        let (x, z) = (x as f32, z as f32);
+        Vec3::new(x, level[c] + chop(x, z, t, amp) * calm, z)
     };
     for j in 0..g.nz - 1 {
         for i in 0..g.nx - 1 {
@@ -210,7 +230,8 @@ fn draw_water(
                 let (u, v) = s.cell_velocity(c % g.nx, c / g.nx);
                 u.hypot(v) as f32
             });
-            let col = water_colour(d, fo, br, sp);
+            let rise = mean(&|c| level[c]) - still;
+            let col = water_colour(d, rise, fo, br, sp);
             let (a, b, c, e) = (p(i, j), p(i + 1, j), p(i, j + 1), p(i + 1, j + 1));
             if (i + j) % 2 == 0 {
                 buf.tri(a, c, e, col);
@@ -223,6 +244,14 @@ fn draw_water(
     }
     if let Some(mut mesh) = meshes.get_mut(&q.0) {
         buf.write(&mut mesh);
+    }
+}
+
+/// How much of a storm is on, 0 to 1.
+pub fn storm_strength(sim: &Sim) -> f32 {
+    match sim.game.phase {
+        Phase::Storm { t } => sim.game.storm.envelope(t) as f32,
+        _ => 0.0,
     }
 }
 
@@ -239,6 +268,8 @@ fn draw_ocean(
         _ => None,
     };
     let z0 = g.z0 as f32;
+    let t = shore.water.solver.time() as f32;
+    let amp = 0.12 + 0.35 * storm_strength(&sim);
     let OceanLattice { xs, zs, buf } = &mut *lat;
     // Level per row (the waves are crested along x).
     let rows: Vec<f32> = zs
@@ -260,14 +291,20 @@ fn draw_ocean(
             }
             // A little cross-wave wobble so the facets catch the light.
             let wob = |x: f32, z: f32| {
-                0.12 * ((x * 0.07 + z * 0.05).sin() + (x * 0.031 - z * 0.06).cos())
+                chop(x, z, t, amp)
+                    + 0.2 * ((x * 0.07 + z * 0.05).sin() + (x * 0.031 - z * 0.06).cos())
             };
             let a = Vec3::new(xa, rows[j] + wob(xa, za), za);
             let b = Vec3::new(xb, rows[j] + wob(xb, za), za);
             let c = Vec3::new(xa, rows[j + 1] + wob(xa, zb), zb);
             let d = Vec3::new(xb, rows[j + 1] + wob(xb, zb), zb);
-            let crest = ((rows[j + 1] - shore.still_level as f32) / 2.5).clamp(0.0, 1.0);
-            let col = mix(hex(DEEP), hex(MID), 0.25 + 0.5 * crest);
+            let rise = rows[j + 1] - shore.still_level as f32;
+            let far = ((z0 - zb) / 3000.0).clamp(0.0, 1.0);
+            let col = mix(
+                water_colour(12.0, rise, 0.0, 0.0, 0.0),
+                hex(DEEP),
+                far * 0.5,
+            );
             buf.tri(a, c, d, col);
             buf.tri(a, d, b, col);
         }

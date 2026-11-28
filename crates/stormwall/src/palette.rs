@@ -32,7 +32,8 @@ pub const ROCK: u32 = 0x8C8379;
 pub const ROCK_DARK: u32 = 0x6A635C;
 pub const SEABED: u32 = 0x9C8A5E;
 
-pub const DEEP: u32 = 0x0B4766;
-pub const MID: u32 = 0x137F96;
-pub const SHALLOW: u32 = 0x3DBFB4;
+pub const DEEP: u32 = 0x08405E;
+pub const MID: u32 = 0x0E7088;
+pub const SHALLOW: u32 = 0x2AAAA2;
 pub const FOAM: u32 = 0xF2F7F7;
+pub const CREST: u32 = 0x45C2B5;

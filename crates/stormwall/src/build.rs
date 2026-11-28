@@ -1,6 +1,7 @@
 //! Building: pick a tool, drag along the ground, let go to order the work.
 //!
-//! 1-4 pick a wall kind, R repairs and X demolishes along the drag. While
+//! 1-4 pick a wall kind, R repairs and X demolishes along the drag; hold
+//! Shift while dragging to draw a curve. Walls go at any angle. While
 //! dragging, the tiles the wall would take are outlined (green if the stock
 //! covers them, red if not, orange where it cannot go) and the HUD shows
 //! what it costs in materials and crew time.
@@ -32,6 +33,11 @@ pub struct Builder {
     pub hover: Option<usize>,
     /// Cell the drag started on.
     pub start: Option<usize>,
+    /// Ground point under the cursor.
+    pub hover_at: Option<Vec3>,
+    /// Points of the drag so far (the start, and with Shift every few
+    /// metres of a freehand curve).
+    pub path: Vec<[f64; 2]>,
     /// What the current drag would build.
     pub plan: Option<Plan>,
     /// True while the cursor is over the HUD (no building then).
@@ -46,6 +52,8 @@ impl Default for Builder {
             tool: Tool::Wall(WallKind::Concrete),
             hover: None,
             start: None,
+            hover_at: None,
+            path: Vec::new(),
             plan: None,
             over_ui: false,
             note: None,
@@ -114,6 +122,7 @@ fn aim(
     mut b: ResMut<Builder>,
 ) {
     b.hover = None;
+    b.hover_at = None;
     let Some(w) = window else { return };
     let Some(cursor) = w.cursor_position() else {
         return;
@@ -122,30 +131,59 @@ fn aim(
     let Ok(ray) = camera.viewport_to_world(at, cursor) else {
         return;
     };
-    b.hover = pick(&sim, ray.origin, *ray.direction).map(|(_, c)| c);
+    let hit = pick(&sim, ray.origin, *ray.direction);
+    b.hover = hit.map(|(_, c)| c);
+    b.hover_at = hit.map(|(p, _)| p);
 }
 
-fn drag(buttons: Res<ButtonInput<MouseButton>>, mut sim: ResMut<Sim>, mut b: ResMut<Builder>) {
+fn drag(
+    buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut sim: ResMut<Sim>,
+    mut b: ResMut<Builder>,
+) {
     if b.over_ui && b.start.is_none() {
         return;
     }
     if buttons.just_pressed(MouseButton::Right) {
         b.start = None;
         b.plan = None;
+        b.path.clear();
         return;
     }
     if buttons.just_pressed(MouseButton::Left) {
         b.start = b.hover;
+        b.path.clear();
+        if let Some(p) = b.hover_at {
+            b.path.push([p.x as f64, p.z as f64]);
+        }
     }
-    let (Some(a), Some(h)) = (b.start, b.hover) else {
+    let (Some(a), Some(h), Some(at)) = (b.start, b.hover, b.hover_at) else {
         if buttons.just_released(MouseButton::Left) {
             b.start = None;
             b.plan = None;
+            b.path.clear();
         }
         return;
     };
+    let here = [at.x as f64, at.z as f64];
+    // Shift draws a freehand curve: a point every 6 m along the drag.
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if shift {
+        if let Some(last) = b.path.last() {
+            if (here[0] - last[0]).hypot(here[1] - last[1]) > 6.0 {
+                b.path.push(here);
+            }
+        }
+    }
+    let mut points = if shift {
+        b.path.clone()
+    } else {
+        b.path.first().copied().into_iter().collect()
+    };
+    points.push(here);
     b.plan = match b.tool {
-        Tool::Wall(kind) => Some(sim.game.plan(a, h, kind)),
+        Tool::Wall(kind) => Some(sim.game.plan_path(&points, kind)),
         _ => None,
     };
     if buttons.just_released(MouseButton::Left) {
@@ -154,15 +192,15 @@ fn drag(buttons: Res<ButtonInput<MouseButton>>, mut sim: ResMut<Sim>, mut b: Res
             Tool::Wall(kind) => {
                 let plan = b.plan.take().expect("planned above");
                 let n = sim.game.order(&plan, kind);
-                if n < plan.cells.len() {
+                if plan.cells.is_empty() {
+                    plan.blocked
+                        .first()
+                        .map(|(_, why)| format!("Can't build here: {why}"))
+                } else if n < plan.cells.len() {
                     Some(format!(
                         "Only {n} of {} tiles: not enough materials",
                         plan.cells.len()
                     ))
-                } else if plan.cells.is_empty() {
-                    plan.blocked
-                        .first()
-                        .map(|(_, why)| format!("Can't build here: {why}"))
                 } else {
                     None
                 }
@@ -182,6 +220,7 @@ fn drag(buttons: Res<ButtonInput<MouseButton>>, mut sim: ResMut<Sim>, mut b: Res
         sim.walls_changed = true;
         b.start = None;
         b.plan = None;
+        b.path.clear();
     }
 }
 
