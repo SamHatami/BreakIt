@@ -19,6 +19,7 @@ mod shapes;
 mod sim;
 mod terrain;
 mod wallview;
+mod weather;
 
 use bevy::prelude::*;
 use bevy::window::PresentMode;
@@ -50,6 +51,7 @@ fn main() {
             sim::SimPlugin,
             terrain::TerrainPlugin,
             wallview::WallViewPlugin,
+            weather::WeatherPlugin,
         ))
         .run();
 }

@@ -14,6 +14,7 @@ use stormwall_sim::{Phase, Storm, WallKind};
 
 use crate::camera::Rig;
 use crate::sim::{Sim, SimSet};
+use crate::weather::CallLightning;
 
 pub struct CapturePlugin;
 
@@ -54,6 +55,7 @@ impl Plugin for CapturePlugin {
             (35.0, "3-storm-wide", wide),
             (50.0, "4-storm-close", close),
             (60.0, "5-storm-low", low),
+            (66.0, "5b-lightning-close", close),
             (75.0, "6-storm-wide", wide),
         ];
         std::fs::create_dir_all(&dir).ok();
@@ -84,6 +86,7 @@ fn script(
     mut sim: ResMut<Sim>,
     mut rig: ResMut<Rig>,
     mut exit: MessageWriter<AppExit>,
+    mut strike: MessageWriter<CallLightning>,
 ) {
     s.frame += 1;
     // Headless frames are slow; run the play on a fixed step instead.
@@ -130,6 +133,9 @@ fn script(
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path));
+        if name.contains("lightning") {
+            strike.write(CallLightning);
+        }
         s.next += 1;
     }
 }
