@@ -103,13 +103,13 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
         Violation::NoSupports if d.beams.is_empty() => Problem::new(
             "Nothing built yet",
             "The test needs a structure that stands on the sheet's foundations.",
-            "Pick Draw (B), click a foundation marker to start, then click to chain beams.",
+            "Pick a part (Girder B, Truss T), click a foundation to start it, then click where it ends.",
         )
         .at(anchor_spots(s)),
         Violation::NoSupports => Problem::new(
             "The structure stands on nothing",
-            "None of its nodes sits on a foundation, so it would fall.",
-            "Move a node onto a foundation marker (it becomes a support), or draw a beam down to one.",
+            "None of its parts bears on a foundation, so it would fall.",
+            "Start or end a part on a foundation marker, or put a pier down to one.",
         )
         .at(anchor_spots(s)),
         Violation::OutOfVolume { node } => {
@@ -133,14 +133,14 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
                 over.join(" and ")
             };
             Problem::new(
-                format!("Node {} is outside the build area", node + 1),
+                "A part sticks out of the build area".to_string(),
                 format!(
                     "It is {how}. The build area runs {} wide, {} high and {} deep.",
                     len(max.x - min.x),
                     len(max.y - min.y),
                     len(max.z - min.z)
                 ),
-                "Delete it (X) or move it back inside.",
+                "Remove that part (X) and place it again inside the box.",
             )
             .at([Spot::Node(*node)])
         }
@@ -160,9 +160,9 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
                 None => "Supports only hold on a foundation, and this sheet marks none.".into(),
             };
             let mut prob = Problem::new(
-                format!("Support at node {} is off the foundations", node + 1),
+                "A support is off the foundations".to_string(),
                 detail,
-                "Click the node with Support (S) until it shows none, or move it onto a foundation marker.",
+                "Click it with Support (S) until it shows none, or rebuild that end on a foundation marker.",
             )
             .at([Spot::Node(*node)]);
             if let Some((a, _)) = nearest {
@@ -173,7 +173,7 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
         Violation::AnchorTooWeak { node, anchor } => Problem::new(
             format!("Foundation {anchor} can only take a pin"),
             format!(
-                "Node {} is fixed there, so it would twist the foundation off.",
+                "A part is fixed there (connection {}), so it would twist the foundation off.",
                 node + 1
             ),
             "Click the node twice with Support (S): fixed, none, pinned.",
@@ -230,8 +230,8 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
             let gap = deck.map(|k| len(k.max_gap as f32)).unwrap_or_default();
             let mut p = Problem::new(
                 "Nothing carries the road",
-                "The vehicles drive along the road line between the two marked ends, and no node is on it yet.",
-                format!("Build a deck along that line: nodes at most {gap} apart, joined by beams."),
+                "The vehicles drive along the road line between the two marked ends, and nothing is under it yet.",
+                format!("Put two trusses or girders either side of the road and a road deck (R) between them, or a girder (B) along the line. Supports under the road at most {gap} apart."),
             );
             if let Some(k) = deck {
                 p = p.at([Spot::Point(v3(k.from)), Spot::Point(v3(k.to))]);
@@ -242,13 +242,13 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
             let mut p = Problem::new(
                 format!("The road has a {} gap", len(*gap as f32)),
                 format!(
-                    "From {} to {} along the road there is no node, and a wheel falls through any gap over {}.",
+                    "From {} to {} along the road nothing holds it up, and a wheel falls through any gap over {}.",
                     len(*at as f32),
                     len((at + gap) as f32),
                     len(*max as f32)
                 ),
                 format!(
-                    "Add deck nodes in that stretch, at most {} apart.",
+                    "Carry the road across that stretch with a road deck or girder: connections at most {} apart.",
                     len(*max as f32)
                 ),
             );
@@ -297,10 +297,10 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
             Problem::new(
                 format!("Nothing holds the {payload}"),
                 format!(
-                    "It stands on {} feet (marked), and each needs a node within {tol}.",
+                    "It stands on {} feet (marked), and each needs a connection of your structure within {tol}.",
                     feet.len()
                 ),
-                "Build up to each marked foot and connect a node to it.",
+                "Bring a part up to each marked foot and end it there.",
             )
             .at(feet.into_iter().map(Spot::Point))
         }

@@ -1,0 +1,327 @@
+//! The building kit: the things a player places. Each is a real piece of
+//! a structure (a girder, a truss, a road deck, a pier, a cable, a brace),
+//! placed by its two ends. The analysis model (nodes and members) is
+//! generated here from the piece and its ends; the player never places a
+//! node.
+//!
+//! Plain maths, no Bevy systems, so it is unit tested headless.
+//!
+//! - **Girder**: a straight beam, cut into members no longer than
+//!   [`PANEL`] so it can carry a road and other parts can connect along it.
+//! - **Truss**: a Warren truss between its two bottom ends, [`TRUSS_DEPTH`]
+//!   deep, standing up in the vertical plane through them. Panel points
+//!   every [`PANEL`] or less.
+//! - **Deck**: a road deck between two parts the player picks (two trusses
+//!   or two girders either side of the road): a cross girder at every
+//!   pair of matching panel points along their bottom, and plan bracing.
+//! - **Pier**, **Brace**, **Cable**: one member between the two ends. A
+//!   cable is a tie rod.
+//!
+//! Ends snap to foundations and to the connections of parts already
+//! placed, so parts join where they meet.
+
+use bevy::math::Vec3;
+
+/// Longest member a girder or a truss chord is cut into, metres: the road
+/// needs a connection under it at least this often.
+pub const PANEL: f32 = 1.5;
+/// Depth of a truss, metres.
+pub const TRUSS_DEPTH: f32 = 2.0;
+/// Two connections of a deck's sides match when they are this close along
+/// the sides' direction, metres.
+const DECK_MATCH: f32 = 0.45;
+
+/// What the player places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Shape {
+    #[default]
+    Girder,
+    Truss,
+    Deck,
+    Pier,
+    Brace,
+    Cable,
+}
+
+impl Shape {
+    pub const ALL: [Shape; 6] = [
+        Shape::Girder,
+        Shape::Truss,
+        Shape::Deck,
+        Shape::Pier,
+        Shape::Brace,
+        Shape::Cable,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Shape::Girder => "Girder",
+            Shape::Truss => "Truss",
+            Shape::Deck => "Road deck",
+            Shape::Pier => "Pier",
+            Shape::Brace => "Brace",
+            Shape::Cable => "Cable",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Shape::Girder => "B",
+            Shape::Truss => "T",
+            Shape::Deck => "R",
+            Shape::Pier => "P",
+            Shape::Brace => "V",
+            Shape::Cable => "K",
+        }
+    }
+
+    /// What it is, in a line.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Shape::Girder => "A straight beam. Click where it starts, then where it ends.",
+            Shape::Truss => "A truss standing up between two points: click its two bottom ends.",
+            Shape::Deck => {
+                "The road between two trusses or girders: click one side, then the other."
+            }
+            Shape::Pier => "A column: click its foot, then its top.",
+            Shape::Brace => "One bar between two connections, to stiffen what you built.",
+            Shape::Cable => "A steel tie that only pulls: click its two ends.",
+        }
+    }
+
+    /// Placed by two parts rather than two points.
+    pub fn joins_parts(self) -> bool {
+        self == Shape::Deck
+    }
+}
+
+/// What a member does inside its part, which picks its section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// The part's main member: girder, chord, pier, cross girder.
+    Main,
+    /// Lighter members: truss diagonals, deck bracing.
+    Light,
+    /// A cable.
+    Tie,
+}
+
+/// A member of a part, between two points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub role: Role,
+}
+
+impl Bar {
+    fn new(a: Vec3, b: Vec3, role: Role) -> Self {
+        Self { a, b, role }
+    }
+}
+
+/// The bars of a part placed by two points. Empty if the points coincide
+/// (or a deck, which joins parts: see [`deck`]).
+pub fn bars(shape: Shape, a: Vec3, b: Vec3) -> Vec<Bar> {
+    if a.distance(b) < 1e-3 {
+        return Vec::new();
+    }
+    match shape {
+        Shape::Girder => cut(a, b)
+            .windows(2)
+            .map(|w| Bar::new(w[0], w[1], Role::Main))
+            .collect(),
+        Shape::Truss => truss(a, b, TRUSS_DEPTH),
+        Shape::Pier | Shape::Brace => vec![Bar::new(
+            a,
+            b,
+            if shape == Shape::Pier {
+                Role::Main
+            } else {
+                Role::Light
+            },
+        )],
+        Shape::Cable => vec![Bar::new(a, b, Role::Tie)],
+        Shape::Deck => Vec::new(),
+    }
+}
+
+/// Points from `a` to `b` no more than [`PANEL`] apart, both ends included.
+fn cut(a: Vec3, b: Vec3) -> Vec<Vec3> {
+    let n = ((a.distance(b) / PANEL) - 1e-4).ceil().max(1.0) as usize;
+    (0..=n).map(|i| a.lerp(b, i as f32 / n as f32)).collect()
+}
+
+/// Up in the truss's plane: world up made square to the span. For a span
+/// that is (nearly) vertical the truss leans out sideways instead.
+fn truss_up(a: Vec3, b: Vec3) -> Vec3 {
+    let along = (b - a).normalize();
+    let up = Vec3::Y - along * along.dot(Vec3::Y);
+    if up.length() > 0.2 {
+        up.normalize()
+    } else {
+        along.cross(Vec3::Z).normalize_or(Vec3::X)
+    }
+}
+
+/// A Warren truss: bottom chord from `a` to `b`, top chord `depth` above
+/// it between the bottom panel points, diagonals down to each.
+fn truss(a: Vec3, b: Vec3, depth: f32) -> Vec<Bar> {
+    let bottom = cut(a, b);
+    let up = truss_up(a, b) * depth;
+    let top: Vec<Vec3> = bottom
+        .windows(2)
+        .map(|w| (w[0] + w[1]) * 0.5 + up)
+        .collect();
+    let mut out = Vec::new();
+    for w in bottom.windows(2) {
+        out.push(Bar::new(w[0], w[1], Role::Main));
+    }
+    for w in top.windows(2) {
+        out.push(Bar::new(w[0], w[1], Role::Main));
+    }
+    for (i, &t) in top.iter().enumerate() {
+        out.push(Bar::new(bottom[i], t, Role::Light));
+        out.push(Bar::new(t, bottom[i + 1], Role::Light));
+    }
+    out
+}
+
+/// The connections a deck can hang from on one side: the lowest points of
+/// the part (its bottom chord, or all of a girder), with their direction.
+fn deck_side(points: &[Vec3]) -> Vec<Vec3> {
+    let Some(low) = points.iter().map(|p| p.y).reduce(f32::min) else {
+        return Vec::new();
+    };
+    points.iter().copied().filter(|p| p.y < low + 0.3).collect()
+}
+
+/// A road deck between two parts, given each part's connection points:
+/// a cross girder between every pair of bottom points that face each other
+/// across the road, and zig-zag plan bracing between the pairs. Empty when
+/// the parts don't face each other (fewer than two pairs).
+pub fn deck(side_a: &[Vec3], side_b: &[Vec3]) -> Vec<Bar> {
+    let (a, b) = (deck_side(side_a), deck_side(side_b));
+    if a.len() < 2 || b.is_empty() {
+        return Vec::new();
+    }
+    // Direction of side a, from its two furthest points.
+    let (mut p, mut q) = (a[0], a[0]);
+    for &x in &a {
+        if x.distance(a[0]) > q.distance(a[0]) {
+            q = x;
+        }
+    }
+    for &x in &a {
+        if x.distance(q) > p.distance(q) {
+            p = x;
+        }
+    }
+    let dir = (q - p).normalize_or(Vec3::X);
+    let s = |x: Vec3| (x - p).dot(dir);
+    let mut pairs: Vec<(f32, Vec3, Vec3)> = a
+        .iter()
+        .filter_map(|&x| {
+            let m = b
+                .iter()
+                .copied()
+                .min_by(|u, v| (s(*u) - s(x)).abs().total_cmp(&(s(*v) - s(x)).abs()))?;
+            let apart = m - x;
+            let across = apart - dir * apart.dot(dir);
+            ((s(m) - s(x)).abs() <= DECK_MATCH && across.length() > 0.5).then_some((s(x), x, m))
+        })
+        .collect();
+    pairs.sort_by(|u, v| u.0.total_cmp(&v.0));
+    pairs.dedup_by(|u, v| (u.0 - v.0).abs() < 1e-3);
+    if pairs.len() < 2 {
+        return Vec::new();
+    }
+    let mut out: Vec<Bar> = pairs
+        .iter()
+        .map(|&(_, x, m)| Bar::new(x, m, Role::Main))
+        .collect();
+    for (k, w) in pairs.windows(2).enumerate() {
+        let (from, to) = if k % 2 == 0 {
+            (w[0].1, w[1].2)
+        } else {
+            (w[0].2, w[1].1)
+        };
+        out.push(Bar::new(from, to, Role::Light));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Vec3, b: Vec3) -> bool {
+        a.distance(b) < 1e-4
+    }
+
+    #[test]
+    fn a_girder_is_cut_into_panels_that_carry_a_road() {
+        let g = bars(
+            Shape::Girder,
+            Vec3::new(-7.5, 0.0, 0.0),
+            Vec3::new(7.5, 0.0, 0.0),
+        );
+        assert_eq!(g.len(), 10);
+        assert!(g.iter().all(|b| b.a.distance(b.b) <= PANEL + 1e-4));
+        assert!(close(g[0].a, Vec3::new(-7.5, 0.0, 0.0)));
+        assert!(close(g[9].b, Vec3::new(7.5, 0.0, 0.0)));
+        // A short one stays whole.
+        assert_eq!(bars(Shape::Girder, Vec3::ZERO, Vec3::X).len(), 1);
+    }
+
+    #[test]
+    fn a_truss_stands_up_between_its_bottom_ends() {
+        let (a, b) = (Vec3::new(-7.5, 0.0, -2.25), Vec3::new(7.5, 0.0, -2.25));
+        let t = bars(Shape::Truss, a, b);
+        // 10 bottom, 9 top, 20 diagonals.
+        assert_eq!(t.len(), 39);
+        let top = t
+            .iter()
+            .flat_map(|b| [b.a, b.b])
+            .map(|p| p.y)
+            .fold(f32::MIN, f32::max);
+        assert!((top - TRUSS_DEPTH).abs() < 1e-4);
+        assert!(t.iter().all(|b| (b.a.z + 2.25).abs() < 1e-4));
+        assert_eq!(t.iter().filter(|b| b.role == Role::Light).count(), 20);
+    }
+
+    #[test]
+    fn a_deck_ties_two_trusses_across_the_road() {
+        let side = |z: f32| -> Vec<Vec3> {
+            bars(
+                Shape::Truss,
+                Vec3::new(-7.5, 0.0, z),
+                Vec3::new(7.5, 0.0, z),
+            )
+            .iter()
+            .flat_map(|b| [b.a, b.b])
+            .collect()
+        };
+        let d = deck(&side(-2.25), &side(2.25));
+        let cross = d.iter().filter(|b| b.role == Role::Main).count();
+        assert_eq!(cross, 11);
+        assert_eq!(d.iter().filter(|b| b.role == Role::Light).count(), 10);
+        // Every cross girder is square across the road, at deck level.
+        for b in d.iter().filter(|b| b.role == Role::Main) {
+            assert!((b.a.x - b.b.x).abs() < 1e-4 && b.a.y.abs() < 1e-4);
+        }
+        // Two parts that don't face each other give nothing.
+        let far: Vec<Vec3> = vec![Vec3::new(20.0, 0.0, 0.0), Vec3::new(25.0, 0.0, 0.0)];
+        assert!(deck(&side(-2.25), &far).is_empty());
+    }
+
+    #[test]
+    fn single_bar_parts_and_empty_spans() {
+        assert_eq!(bars(Shape::Pier, Vec3::ZERO, Vec3::Y * 4.0).len(), 1);
+        assert_eq!(bars(Shape::Cable, Vec3::ZERO, Vec3::Y)[0].role, Role::Tie);
+        assert!(bars(Shape::Truss, Vec3::ONE, Vec3::ONE).is_empty());
+        // A vertical truss leans sideways rather than collapsing to a line.
+        let t = bars(Shape::Truss, Vec3::ZERO, Vec3::Y * 3.0);
+        assert!(t.iter().any(|b| b.a.x.abs() > 1.0 || b.b.x.abs() > 1.0));
+    }
+}

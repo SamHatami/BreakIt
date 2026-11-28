@@ -316,7 +316,7 @@ fn spawn_site(
     spawn_label(
         &mut commands,
         Vec3::new((lo.x + hi.x) * 0.5, hi.y, hi.z),
-        "Build area: every node goes inside the box",
+        "Build area: every part goes inside the box",
     );
 
     // The road: one mesh, rebuilt by `update_road`.

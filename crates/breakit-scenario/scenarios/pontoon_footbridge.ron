@@ -11,7 +11,7 @@
     title: "Floating footbridge",
     brief: "Build a footbridge that floats across the wave channel. Only the near bank can hold it; the far bank is too soft to carry anything.",
     steps: [
-        "The path is the dashed line across the water. Put nodes along it no more than 1.5 m apart and join them.",
+        "The path is the dashed line across the water. Lay girders (B) along it: they have a connection at least every 1.5 m.",
         "Tie the near end to the two pin foundations on the bank. Nothing else holds it: the rest has to float.",
         "Pontoons are sealed floats: put them in the water under the path. A large one lifts about 200 kg per metre.",
         "A crowd walks on while waves roll down the channel. The path may not sink more than 30 cm.",

@@ -7,7 +7,7 @@
     brief: "Hold a 4 t water tank 6 m up while the shake table shakes the ground.",
     steps: [
         "Start from the four fixed foundations on the shake table.",
-        "Carry the tank's node, high up in the middle of the orange box.",
+        "Carry the tank's foot mark, high up in the middle of the orange box: end your piers or braces there.",
         "The table shakes at 0.4 g: the tank should not sway more than 10 cm.",
     ],
     limits: (

@@ -1,7 +1,41 @@
 # Building in build mode
 
-How the player places nodes, beams and supports in 3D, and what the game
-shows them while they do. Code: `crates/breakit-game/src/build.rs` (tools,
+How the player builds in 3D, and what the game shows them while they do.
+
+## The kit: parts, not nodes
+
+Sam (2026-11-28): "We don't place nodes. We place actual things and
+connect them; in the background we calculate the representation." So the
+player places parts from a kit (`build/kit.rs`, plain maths with tests),
+each by its two ends, and the analysis model (nodes and members) is
+generated from them:
+
+| Part | Key | Placed by | Becomes |
+| --- | --- | --- | --- |
+| Girder | B | two points | a straight beam cut into members of at most 1.5 m (`kit::PANEL`), so it carries a road and other parts can connect along it; clicks chain |
+| Truss | T | its two bottom ends | a Warren truss 2 m deep (`kit::TRUSS_DEPTH`) standing up in the vertical plane through them, panel points every 1.5 m or less, diagonals one standard size lighter (two steps down the family) |
+| Road deck | R | two parts, one each side of the road | a cross girder between every pair of facing bottom connections and zig-zag plan bracing (lighter) |
+| Pier | P | foot, then top | one column |
+| Brace | V | two points | one lighter bar; clicks chain |
+| Cable | K | two points | a steel tie rod (the sheet's material if steel is not allowed) |
+
+- Ends snap to foundations (a part's end there bears on it and gets the
+  foundation's support) and to connections of parts already placed, so
+  parts join where they meet. Otherwise they land on the work plane.
+- A part that would stick out of the build area is refused, and its
+  preview turns red. The preview shows every member the click would add.
+- Clicking a member selects its whole part. The palette and the size and
+  grade arrows then change the whole part: main members get the choice,
+  diagonals and bracing a lighter size of it. Delete (X, or Del on a
+  selection) removes the whole part and any connection nothing else uses.
+- In `Design`, every member records its part id and role (`Beam::part`,
+  `Beam::role`); `Design::parts` names what each part is. Members added on
+  their own (old saves, scripts) have part 0 and behave as before.
+- The support tool only shows on sheets without foundations; elsewhere
+  supports come from the foundations.
+- Not yet: arches, cable-stayed towers, deck panels on a single girder,
+  saving parts in playground files (they load back as single members).
+ Code: `crates/breakit-game/src/build.rs` (tools,
 clicks, actions), `build/aim.rs` (work plane and axis lock, plain maths with
 tests), `build/aids.rs` (previews, selection, hints), `build/demo.rs`
 (scripted walk-through).
@@ -68,7 +102,9 @@ Every frame `update_cursor` works out an `Aim`, in this order:
 
 ## Scripted walk-through
 
-`BREAKIT_BUILD_CAPTURE=<dir>` opens sheet Q-01 and builds a braced tower
-frame with simulated mouse input (glides, clicks, Shift, right clicks),
-saving a screenshot at each step; `BREAKIT_BUILD_CLIP=1` also saves every
+`BREAKIT_BUILD_CAPTURE=<dir>` opens sheet B-01 and builds the road bridge
+from the kit with simulated mouse input (two trusses, the road deck, a
+part selected); with `BREAKIT_BUILD_SHEET=Q-01` it builds a braced tower
+frame of girders instead (glides, clicks, Shift, right clicks). It saves
+a screenshot at each step; `BREAKIT_BUILD_CLIP=1` also saves every
 other frame to `<dir>/clip/`. Use a release build under `xvfb-run`.
