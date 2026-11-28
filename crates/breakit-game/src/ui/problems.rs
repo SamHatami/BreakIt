@@ -260,6 +260,20 @@ fn describe(vio: &Violation, s: &Scenario, d: &Design, v: &GameView) -> Problem 
             }
             p
         }
+        Violation::BlocksRoad {
+            member,
+            width,
+            height,
+        } => Problem::new(
+            format!("Member {} is in the trucks' way", member + 1),
+            format!(
+                "The trucks need the road clear: {} wide and {} high above it (the see-through box over the road).",
+                len(*width as f32),
+                len(*height as f32)
+            ),
+            "Move it beside the road, under it, or above the headroom.",
+        )
+        .at([Spot::Beam(*member)]),
         Violation::PayloadUnattached { payload } => {
             let feet: Vec<Vec3> = def
                 .payloads

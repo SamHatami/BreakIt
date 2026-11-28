@@ -675,7 +675,19 @@ fn frame_view(
 ) {
     // Also frame a sheet when it opens.
     let asked = actions.read().any(|a| *a == UiAction::FrameView) || sheets.is_changed();
-    if !asked || design.nodes.is_empty() {
+    if !asked {
+        return;
+    }
+    if design.nodes.is_empty() {
+        // Nothing built yet: frame the build area, so the site fills the
+        // screen at its real size.
+        let v = &sheets.current().def.limits.volume;
+        let (lo, hi) = (
+            Vec3::new(v.min[0] as f32, v.min[1] as f32, v.min[2] as f32),
+            Vec3::new(v.max[0] as f32, v.max[1] as f32, v.max[2] as f32),
+        );
+        cam.focus = Vec3::new((lo.x + hi.x) * 0.5, 0.0, (lo.z + hi.z) * 0.5);
+        cam.distance = ((hi - lo).length() * 0.9).clamp(4.0, 120.0);
         return;
     }
     let pts: Vec<Vec3> = match (tool.selected_beam, tool.selected) {
@@ -693,7 +705,7 @@ fn frame_view(
     cam.focus = (min + max) * 0.5;
     // Close enough that the structure fills the middle of the screen
     // between the side panels.
-    cam.distance = ((max - min).length() * 1.2).clamp(4.0, 120.0);
+    cam.distance = ((max - min).length() * 1.0).clamp(4.0, 120.0);
 }
 
 #[cfg(test)]

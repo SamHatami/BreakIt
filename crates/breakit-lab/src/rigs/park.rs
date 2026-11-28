@@ -15,11 +15,13 @@ use crate::scenery::Scenery;
 use crate::{LabMaterials, LabSettings, MaterialMaker, HALL_LAYER};
 
 /// The bay, world x and z: (min, max).
-pub const BAY: (Vec2, Vec2) = (Vec2::new(-42.0, -37.6), Vec2::new(-14.6, -12.5));
+/// It sits behind the -z edge of the largest table (the ravine, 13 world
+/// units half width) with a little floor to spare.
+pub const BAY: (Vec2, Vec2) = (Vec2::new(-42.0, -40.6), Vec2::new(-14.6, -15.5));
 
 /// Where the fan wall parks: at the back of the bay, facing the table.
 pub fn fan_pose() -> Transform {
-    Transform::from_xyz(-28.0, 0.0, -32.8).with_rotation(yaw_to(Vec3::Z))
+    Transform::from_xyz(-28.0, 0.0, -35.8).with_rotation(yaw_to(Vec3::Z))
 }
 
 /// Where the hero fan wall parks in a hall drawn `scale` times larger: its
@@ -37,12 +39,12 @@ pub fn hero_fan_pose(scale: f32) -> Transform {
 
 /// Where the instrument cart parks.
 pub fn cart_pose() -> Transform {
-    Transform::from_xyz(-21.5, 0.0, -22.5).with_rotation(Quat::from_rotation_y(0.5))
+    Transform::from_xyz(-23.0, 0.0, -27.5).with_rotation(Quat::from_rotation_y(0.5))
 }
 
 /// Middle of the paddle's trolley, world x and z, and its top above the
 /// floor.
-const TROLLEY: (Vec2, f32) = (Vec2::new(-37.0, -24.0), 1.6);
+const TROLLEY: (Vec2, f32) = (Vec2::new(-37.0, -27.0), 1.6);
 
 /// Where the paddle rests on its trolley: turned across the bay, the foot
 /// of its plate on the trolley top.
@@ -55,7 +57,7 @@ pub fn paddle_pose(setup: &PaddleSetup, floor: f32) -> Transform {
 
 /// Where the spare vehicle `k` stands (its front axle), heading +x.
 pub fn truck_spot(k: usize, floor: f32) -> Vec3 {
-    Vec3::new(-24.0, floor, -14.2 - 2.0 * k as f32)
+    Vec3::new(-24.0, floor, -17.2 - 2.0 * k as f32)
 }
 
 /// The bay's fixtures and the spare vehicles, in world units.

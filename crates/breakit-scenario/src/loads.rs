@@ -568,6 +568,8 @@ mod tests {
             width: 0.3,
             height: 0.25,
             max_gap: 1.5,
+            road: None,
+            clearance: None,
         }
     }
 

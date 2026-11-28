@@ -522,7 +522,7 @@ mod tests {
     #[test]
     fn actuators_fit_on_the_surround() {
         let size = ShakeSetup::default().platform;
-        let half = PlayTable::default().size * 0.5;
+        let half = PlayTable::new(crate::table::ShakeTable::default()).size * 0.5;
         let m = actuators(size, false);
         assert_eq!(
             m.parts

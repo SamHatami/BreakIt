@@ -28,6 +28,51 @@ pub fn warren(r: f64, t: f64, depth: f64) -> Structure {
     s
 }
 
+/// B-01's road bridge: a Warren pony truss each side of the 3.6 m road
+/// (at z = +-2.25, 10 bays of 1.5 m over the 15 m span, `depth` deep),
+/// tied by a cross girder at every bottom node and X plan bracing under
+/// the road. `chord` and `web` are (radius, wall) of steel tubes; the
+/// cross girders and bracing use the web size.
+pub fn road_bridge(chord: (f64, f64), web: (f64, f64), depth: f64) -> Structure {
+    let m = Material::steel();
+    let (cs, ws) = (Section::tube(chord.0, chord.1), Section::tube(web.0, web.1));
+    let mut s = Structure::new();
+    let mut bottoms = Vec::new();
+    for z in [-2.25, 2.25] {
+        let bottom: Vec<usize> = (0..=10)
+            .map(|i| s.add_node(Vec3::new(-7.5 + 1.5 * i as f64, 0.0, z)))
+            .collect();
+        let top: Vec<usize> = (0..10)
+            .map(|i| s.add_node(Vec3::new(-6.75 + 1.5 * i as f64, depth, z)))
+            .collect();
+        for w in bottom.windows(2) {
+            s.add_member(w[0], w[1], m.clone(), cs.clone());
+        }
+        for w in top.windows(2) {
+            s.add_member(w[0], w[1], m.clone(), cs.clone());
+        }
+        for (i, &tn) in top.iter().enumerate() {
+            s.add_member(bottom[i], tn, m.clone(), ws.clone());
+            s.add_member(tn, bottom[i + 1], m.clone(), ws.clone());
+        }
+        s.add_support(Support::pinned(bottom[0]));
+        s.add_support(Support::pinned(bottom[10]));
+        bottoms.push(bottom);
+    }
+    let (l, r) = (&bottoms[0], &bottoms[1]);
+    for i in 0..=10 {
+        s.add_member(l[i], r[i], m.clone(), ws.clone());
+    }
+    for i in 0..10 {
+        if i % 2 == 0 {
+            s.add_member(l[i], r[i + 1], m.clone(), ws.clone());
+        } else {
+            s.add_member(r[i], l[i + 1], m.clone(), ws.clone());
+        }
+    }
+    s
+}
+
 /// Four-legged mast tapering to the head, with ring braces.
 pub fn mast(r: f64, t: f64, levels: usize) -> Structure {
     let (m, sec) = (Material::steel(), Section::tube(r, t));

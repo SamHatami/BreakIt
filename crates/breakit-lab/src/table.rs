@@ -37,7 +37,16 @@ pub trait TableInsert: Send + Sync + 'static {
     fn water(&self, _half: Vec2) -> Option<TableWater> {
         None
     }
+    /// Playing surface size, world units (x by z). The default suits a
+    /// structure of a few metres; an insert with a wide gap or a long
+    /// channel asks for more.
+    fn size(&self) -> Vec2 {
+        DEFAULT_TABLE_SIZE
+    }
 }
+
+/// Playing surface of a table whose insert does not ask for another size.
+pub const DEFAULT_TABLE_SIZE: Vec2 = Vec2::new(28.0, 16.0);
 
 /// A body of water on the table, world units: where it is and how deep, so
 /// a water simulation can be set up without this crate knowing about it.
@@ -87,7 +96,7 @@ impl Default for PlayTable {
 impl PlayTable {
     pub fn new(insert: impl TableInsert) -> Self {
         Self {
-            size: Vec2::new(28.0, 16.0),
+            size: insert.size(),
             insert: Arc::new(insert),
             still_water: true,
         }
@@ -355,17 +364,30 @@ pub struct Ravine {
 
 impl Default for Ravine {
     fn default() -> Self {
-        // The starter bridge spans 6 m with supports at x = +-3.
+        // B-01: a 15 m road bridge on foundations at x = +-7.5, half a
+        // metre back from the bank edges. Real size, like the trucks.
         Self {
-            gap: 5.0,
-            depth: 3.2,
+            gap: 14.0,
+            depth: 3.6,
         }
     }
+}
+
+impl Ravine {
+    /// Length of bank (and approach road) each side of the gap.
+    pub const BANK: f32 = 15.0;
 }
 
 impl TableInsert for Ravine {
     fn name(&self) -> &str {
         "ravine"
+    }
+
+    fn size(&self) -> Vec2 {
+        // Banks long enough for a truck to stand clear before it drives
+        // on, and wide enough that a two-truss road bridge sits well
+        // inside the table.
+        Vec2::new(self.gap + 2.0 * Self::BANK, 26.0)
     }
 
     fn contact_boxes(&self, h: Vec2) -> Vec<(Vec3, Vec3)> {
@@ -648,8 +670,10 @@ mod tests {
     #[test]
     fn ravine_leaves_the_starter_supports_on_the_banks() {
         let r = Ravine::default();
-        // Starter bridge supports sit at x = +-3.
-        assert!(r.gap * 0.5 < 3.0 - 0.2);
+        // B-01's foundations and the starter bridge's bearings sit at
+        // x = +-7.5, and trucks need bank to stand on before the bridge.
+        assert!(r.gap * 0.5 < 7.5 - 0.2);
+        assert!(r.size().x * 0.5 - 7.5 > 10.0);
     }
 
     #[test]

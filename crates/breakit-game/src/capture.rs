@@ -8,7 +8,6 @@
 //! `BREAKIT_THEME=<n>` starts with theme preset n, for comparing
 //! looks. `BREAKIT_TRUSS=steel` builds the web in steel instead of timber;
 //! `BREAKIT_TRUSS=weak` lays a bare timber plank instead, which breaks;
-//! `BREAKIT_TRUSS=sides` builds a truss each side of the road;
 //! `BREAKIT_TRUSS=faulty` leaves the truss with problems that block the
 //! test (a deck gap, a node out of bounds, a loose bar) and stops after
 //! the build shot.
@@ -141,26 +140,28 @@ fn capture_script(
             };
             if std::env::var("BREAKIT_SHEET").as_deref() == Ok("F-01") {
                 build_jetty(&mut design, chord);
-            } else if std::env::var("BREAKIT_TRUSS").as_deref() == Ok("sides") {
-                build_side_trusses(&mut design, chord, web);
             } else if std::env::var("BREAKIT_TRUSS").as_deref() == Ok("weak") {
                 build_plank(&mut design);
-            } else if faulty() {
-                build_truss(&mut design, chord, web);
-                // A missing deck node leaves a gap the wheels fall
-                // through, one node pokes out of the build area and a
-                // loose bar floats beside the truss.
-                if let Some(mid) = design.node_at(Vec3::ZERO, 1e-3) {
-                    design.remove_node(mid);
+            } else {
+                build_side_trusses(&mut design, chord, web);
+                if faulty() {
+                    // Missing deck nodes leave a gap the wheels fall
+                    // through, one bar pokes out of the build area and
+                    // a loose bar hangs across the road.
+                    for z in [-2.25, 2.25] {
+                        if let Some(mid) = design.node_at(Vec3::new(0.0, 0.0, z), 1e-3) {
+                            design.remove_node(mid);
+                        }
+                    }
+                    let high = design.add_node(Vec3::new(0.75, 8.0, -2.25));
+                    let top = design.node_at(Vec3::new(0.75, 2.0, -2.25), 1e-3);
+                    if let Some(t) = top {
+                        design.add_beam(t, high, web);
+                    }
+                    let a = design.add_node(Vec3::new(-1.5, 2.5, -1.0));
+                    let b = design.add_node(Vec3::new(1.5, 2.5, 1.0));
+                    design.add_beam(a, b, chord);
                 }
-                let high = design.add_node(Vec3::new(0.5, 9.0, 0.0));
-                let top = design.node_at(Vec3::new(0.5, 1.0, 0.0), 1e-3);
-                if let Some(t) = top {
-                    design.add_beam(t, high, web);
-                }
-                let a = design.add_node(Vec3::new(-1.5, 2.5, 0.0));
-                let b = design.add_node(Vec3::new(1.5, 2.5, 0.0));
-                design.add_beam(a, b, chord);
             }
             tool.selected_beam = (!faulty()).then(|| design.beams.len() - 1);
             advance(&mut s);
@@ -179,7 +180,7 @@ fn capture_script(
         7 => {
             let t = sim.map(|s| s.time()).unwrap_or(0.0);
             let after_break = rec.first_break.is_some_and(|b| t > b as f64 + 0.15);
-            if *screen.get() == Screen::Test && (after_break || t > 7.0) {
+            if *screen.get() == Screen::Test && (after_break || t > 3.6) {
                 shot(&mut commands, "4-test.png");
                 // Play the rest (and the proof test) fast.
                 actions.write(UiAction::SimFaster);
@@ -212,43 +213,24 @@ fn faulty() -> bool {
     std::env::var("BREAKIT_TRUSS").as_deref() == Ok("faulty")
 }
 
-/// A Warren truss over sheet B-01's 6 m span: `chord` top and bottom,
-/// `web` diagonals.
-fn build_truss(d: &mut Design, chord: BeamKind, web: BeamKind) {
-    let bottom: Vec<usize> = (-3..=3)
-        .map(|x| d.add_node(Vec3::new(x as f32, 0.0, 0.0)))
-        .collect();
-    let top: Vec<usize> = (-3..3)
-        .map(|x| d.add_node(Vec3::new(x as f32 + 0.5, 1.0, 0.0)))
-        .collect();
-    for w in bottom.windows(2) {
-        d.add_beam(w[0], w[1], chord);
-    }
-    for w in top.windows(2) {
-        d.add_beam(w[0], w[1], chord);
-    }
-    for (i, &t) in top.iter().enumerate() {
-        d.add_beam(bottom[i], t, web);
-        d.add_beam(t, bottom[i + 1], web);
-    }
-}
-
-/// A Warren truss each side of B-01's road, at z = -1 and 1, with cross
-/// beams under the road at every bottom node.
+/// B-01's road bridge at full size: a Warren pony truss each side of the
+/// 3.6 m road (z = -2.25 and 2.25, ten 1.5 m bays over the 15 m span, 2 m
+/// deep), a cross girder under the road at every bottom node and X plan
+/// bracing between them.
 fn build_side_trusses(d: &mut Design, chord: BeamKind, web: BeamKind) {
     let mut bottoms = Vec::new();
-    for z in [-1.0, 1.0] {
-        let bottom: Vec<usize> = (-3..=3)
-            .map(|x| d.add_node(Vec3::new(x as f32, 0.0, z)))
+    for z in [-2.25, 2.25] {
+        let bottom: Vec<usize> = (0..=10)
+            .map(|i| d.add_node(Vec3::new(-7.5 + 1.5 * i as f32, 0.0, z)))
             .collect();
-        let top: Vec<usize> = (-3..3)
-            .map(|x| d.add_node(Vec3::new(x as f32 + 0.5, 1.0, z)))
+        let top: Vec<usize> = (0..10)
+            .map(|i| d.add_node(Vec3::new(-6.75 + 1.5 * i as f32, 2.0, z)))
             .collect();
         for w in bottom.windows(2) {
             d.add_beam(w[0], w[1], chord);
         }
         for w in top.windows(2) {
-            d.add_beam(w[0], w[1], web);
+            d.add_beam(w[0], w[1], chord);
         }
         for (i, &t) in top.iter().enumerate() {
             d.add_beam(bottom[i], t, web);
@@ -256,15 +238,23 @@ fn build_side_trusses(d: &mut Design, chord: BeamKind, web: BeamKind) {
         }
         bottoms.push(bottom);
     }
-    for (&a, &b) in bottoms[0].iter().zip(&bottoms[1]) {
-        d.add_beam(a, b, web);
+    let (l, r) = (&bottoms[0], &bottoms[1]);
+    for i in 0..=10 {
+        d.add_beam(l[i], r[i], web);
+    }
+    for i in 0..10 {
+        if i % 2 == 0 {
+            d.add_beam(l[i], r[i + 1], web);
+        } else {
+            d.add_beam(r[i], l[i + 1], web);
+        }
     }
 }
 
 /// A bare timber plank across the span, which breaks under the vehicles.
 fn build_plank(d: &mut Design) {
-    let nodes: Vec<usize> = (-3..=3)
-        .map(|x| d.add_node(Vec3::new(x as f32, 0.0, 0.0)))
+    let nodes: Vec<usize> = (-5..=5)
+        .map(|x| d.add_node(Vec3::new(1.5 * x as f32, 0.0, 0.0)))
         .collect();
     for w in nodes.windows(2) {
         d.add_beam(w[0], w[1], BeamKind::part("timber-joist"));
