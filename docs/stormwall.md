@@ -6,8 +6,8 @@ solver at full scale; everything else is new.
 
 | Crate | What |
 | --- | --- |
-| `stormwall-sim` (engine-free) | coast terrain, the shore (water + walls), wall kinds and how waves break them, storms, the build clock and materials, the town, parts and assemblies |
-| `stormwall` (Bevy) | the game: camera, terrain, sea and horizon, modular walls, build tools, HUD, capture |
+| `stormwall-sim` (engine-free) | coast terrain and harbour, the shore (water + walls), wall kinds and how waves break them, storms, the build clock and materials, the town and its traffic, parts and the kit that builds assemblies from them |
+| `stormwall` (Bevy) | the game: camera, terrain, sea and horizon, modular walls, the town, build tools, HUD, capture |
 
 `cargo run --release -p stormwall`. Headless stills: `STORMWALL_CAPTURE=<dir> STORMWALL_SIZE=1280x720 xvfb-run -a -s "-screen 0 1280x720x24" target/release/stormwall` (about 5 minutes on llvmpipe). Headless numbers: `cargo run --release -p stormwall-sim --example storm_run -- <storm> <none|sandbags|palisade|rock|concrete>`.
 
@@ -49,3 +49,88 @@ at the breaking limit `0.78 h`. Against that:
 Utilisation over 1 takes health away fast, 0.65 to 1 wears slowly;
 capacity falls with health and scour; at zero the cell drops to rubble
 height and the water goes through.
+
+## The coast
+
+`Coast` (`coast.rs`): beach, dunes and land behind a gentle bay between
+two rocky headlands. Behind the first streets the land climbs (about
++3 m at the shore road, +6 m at the back street), so the back of the town
+is safe. One low spot (`low_spot_x`) lets the sea in first. In the other
+half of the bay lies the harbour (`Coast::harbour`): a quay at +2.0 m
+built out over the beach, a basin dredged to -2.6 m in front of it and an
+L-shaped rock mole around the basin, open towards the nearer headland.
+The quay and mole are `Ground::Rock`.
+
+## The town
+
+`Town::generate(coast, seed)` (`town.rs`) lays out, from the sea inland:
+
+- the beach: umbrellas, a row of huts, a 54 m wooden pier with a boat;
+- a strip along the top of the beach left free for walls (`WALL_STRIP`,
+  26 to 40 m inland of the shoreline; nothing of the town but roads and
+  the quay crosses it);
+- the shore road with a promenade (benches, lamps, parking bays on the sea
+  side), the main street (bays both sides) and the back street, joined by
+  five cross streets, and a lane down to the quay;
+- the square beside the middle cross street (fountain, benches, trees,
+  café tables) with the town hall across the main street; the church on
+  the back street; a lighthouse on the headland away from the harbour;
+- on the quay two warehouses and two boat sheds, two piers and five
+  fishing boats; these stand seaward of the wall strip;
+- about 130 buildings in all: cottages with gardens and hedges,
+  townhouses in terraces, shops and cafés with awnings (more of them near
+  the square). Buildings are placed along the street fronts and rejected
+  if their lot leaves the dry grass, touches a road, the wall strip or
+  another lot, so the tests can hold every seed to that;
+- trees, bushes and pines wherever there is room, pines on the headlands.
+
+Roads are a graph: `Road` (a centre line sampled every 2.5 m with the
+road surface level, two 3 m lanes, optional parking bays and sidewalks)
+between `Junction`s. `Town::drive(dt)` moves the traffic: each driving
+vehicle keeps to the right-hand lane, slows for whatever is on its path
+ahead, waits while another vehicle is in the junction and turns there
+along a Bézier onto a road picked by a hash (back the way it came at the
+quay). `Vehicle::pos` and `yaw` are the pose to follow; `parked` and
+`adrift` vehicles are left alone.
+
+### Parts
+
+`kit.rs` turns every building, pier, vehicle, boat and prop into a
+`parts::Assembly`: local +z is the front (a vehicle's nose, the way a pier
+runs), the origin is on the ground under the middle (a building's floor
+level with its foundation below, a boat's waterline, a pier's landward end
+at deck level), and `yaw` turns it about +y (right-handed, as
+`Quat::from_rotation_y`). A building is a foundation, one wall panel per
+bay, side and storey (masonry or timber), window panes (glass, `glow`,
+with white frames on the front), a door and step, two roof wedges, two
+gable wedges, a chimney, and a porch, awning stripes or parapet: 19 to 47
+parts. Cars have a body, cabin, roof, four wheels and two headlights;
+boats a timber hull with a hexagon for the bow, deck, wheelhouse, mast;
+piers 3 m deck sections on cross beams on pairs of piles that reach below
+the bed.
+
+Conventions the renderer and the physics share: a `Hex` has corners on
+its local ±x and flat faces to ±z; a `Hex` of `Roof` or `Foliage` is drawn
+as a cone on the same base (spires, parasols, pine tiers) and a `Box` of
+`Foliage` as a faceted blob inside the box (crowns, hedges).
+
+`Town::assemblies()` returns all of them in the order of
+`Town::sources()` (buildings, piers, vehicles, props); the `assembly`
+field of each `Building`, `Pier`, `Vehicle` and `Prop` is its index there,
+and `Town::assembly(source)` rebuilds one at its pose now.
+
+### Drawing
+
+`townview.rs` drapes the streets on the drawn land (asphalt, bays,
+sidewalks, centre lines, crossings, the square and the quay) and spawns
+one entity per assembly with an `AssemblyView { index, source }`, its mesh
+built by `kitmesh::add_assembly`. `kitmesh::add_part(mesh, part, at, rot)`
+draws one part at any pose, for parts that have broken loose. Glowing
+parts share one material; `TownLights::level` (0 day, 1 night) sets its
+emissive. Until the rigid bodies take over, a collapsed building is drawn
+flattened and boats ride the water surface.
+
+Capture adds town stills before the storm (`2a-town-square`, `2b-harbour`,
+`2c-seafront`, `2d-uphill`, `2e-lighthouse`); `STORMWALL_SHOTS=build`
+stops after them.
+

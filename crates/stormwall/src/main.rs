@@ -13,6 +13,7 @@ mod build;
 mod camera;
 mod capture;
 mod hud;
+mod kitmesh;
 mod palette;
 mod sea;
 mod shapes;
@@ -20,6 +21,7 @@ mod sim;
 mod spray;
 mod terrain;
 mod thumbs;
+mod townview;
 mod wallview;
 
 use bevy::prelude::*;
@@ -53,6 +55,7 @@ fn main() {
             spray::SprayPlugin,
             terrain::TerrainPlugin,
             thumbs::ThumbsPlugin,
+            townview::TownViewPlugin,
             wallview::WallViewPlugin,
         ))
         .run();
