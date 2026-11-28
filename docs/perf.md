@@ -39,7 +39,42 @@ The integrated Intel Iris Xe of the same laptop, on high: bridge 44 ms, collapse
 - **The water was the physics cost.** On the flume it was all of it. See `docs/water.md` for CPU against GPU water, and the dispatch fix that took the GPU water from 5 ms to 0.85 ms of CPU per step.
 - **Catch-up.** The physics used to catch up with up to 8 steps per frame, so a slow frame made the next one slower still. With the CPU water on ultra that reached 2.7 steps and 17 ms of physics per frame, and at 10 cm cells 6 steps and 170 ms. Now a frame catches up only while its physics has taken under 10 ms (`CATCH_UP_BUDGET_S` in `analysis.rs`). Past that the test plays slower than real time: flume ultra went from 2.7 to 2.0 steps and from 17 to 12 ms of physics.
 
+## Where the GPU time goes
+
+The table above is before the preset changes below. The scene itself is cheap. On the 30 m kit bridge on high, the opaque pass draws about 370 000 triangles at one fragment per pixel, because the depth prepass removes overdraw. With every effect off, the GPU takes 4.9 ms per frame and a frame takes 6.6 ms. The other 15 ms of the high preset is lighting and post-processing. `BREAKIT_LOOK=<knob>=off,...` in a perf run turns single knobs off (see `override_look` in `perfrun.rs`). GPU ms saved on the bridge on high, test phase, each knob on its own:
+
+| Knob off | GPU ms saved |
+| --- | --- |
+| all 20 hall lamps (lighting and shadows) | 6.0 |
+| the 4 shadowed lamps' shadows | 4.2 |
+| SSAO (high) | 3.0 |
+| bloom | 0.9 (the pass) |
+| SMAA | 1.5 |
+| bokeh depth of field | 1.4 |
+| reflections (environment map) | 0.75 |
+| contact shadows, vignette | 0.5 each |
+| lamp count 20 to 6, sun cascades 3 to 1, shadow maps 2048 to 1024, surface detail | within noise |
+
+Each shadowed lamp is a spot light high in the roof with a wide cone. Its shadow view redraws the whole hall and the structure, about 1.2 ms each at 2048 px and 1.6 ms at 4096 px. Ultra had 8 of them, which made up most of its 13 ms `auxiliary_views`. Lamp shadows land on the hall around the table. The sun's cascades cast the structure's own shadow on the table.
+
+**Changed (2026-11-28):**
+
+- High keeps 1 shadowed lamp instead of 4 (the one over the table), and SSAO goes from high to medium.
+- Ultra keeps 2 shadowed lamps instead of 8.
+- Lamp shadow maps stop at 2048 px.
+
+In before-and-after screenshots of the lab, the differences are hard to find. Test phase, frame ms average / p95, at 1080p on the RTX A3000:
+
+| Preset | Bridge (30 m kit) before | after | Flume, CPU water before | after |
+| --- | --- | --- | --- | --- |
+| high | 26.0 / 31.5 | 21.3 / 25.3 | 27.6 / 32.0 | 23.7 / 32.0 |
+| ultra | 45.1 / 54.6 | 31.2 / 39.2 | 44.4 / 101.6 | 33.3 / 38.5 |
+
+What is left on high (bridge, GPU ms): opaque 4.8, depth of field 1.8, the one lamp shadow 1.4, SSAO 1.4, SMAA 1.4, bloom 1.0, prepass 0.8. Tonemapping, the grade with the vignette, and upscaling are three full-screen passes that add up to about 1.5. The flume adds 3.5 ms of transmission for the water surface. The frame is still 4 to 5 ms longer than the GPU spans add up to: presenting, GPU preprocessing and the water compute are not inside a span.
+
 ## Open
 
-- The default preset (high) runs at about 40 fps at 1080p on this laptop GPU; medium runs at about 60. Consider medium as the default, or pick the preset from the adapter.
+- The water surface's transmission pass costs 3.5 ms on the flume, as much as all other opaque geometry. Bevy's screen-space transmission copies the frame and renders transmissive meshes on top. A cheaper refraction (one copy of the opaque colour, sampled in the water shader) is worth trying.
+- The default preset (high) now runs at about 47 fps at 1080p on this laptop GPU; medium runs at about 60. Consider medium as the default, or pick the preset from the adapter.
+- The UI shades about 1.76 million fragments a frame at 1080p, 85 % of the screen. That is most likely the theme's edge scrims, drawn even when they are transparent. It costs 0.2 to 0.4 ms.
 - On this hybrid CPU (6 performance and 8 efficiency cores) the hot-path gate fails one check. Gusty wind on the 60-panel bridge is threaded by default but costs 2.18 ms on 4 threads against 1.43 ms on one (`cargo run --release --no-default-features -p breakit-core --example gate`). Every other kernel passes its speed-up.

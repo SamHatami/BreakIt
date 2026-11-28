@@ -90,6 +90,51 @@ fn setup(mut window: Single<&mut Window>, mut lab: ResMut<LabSettings>) {
     {
         lab.set_quality(q);
     }
+    if let Ok(over) = std::env::var("BREAKIT_LOOK") {
+        override_look(&mut lab.look, &over);
+    }
+}
+
+/// `BREAKIT_LOOK=ssao=off,dof=off,...`: single knobs of the preset off or
+/// changed, for timing what each costs.
+fn override_look(look: &mut breakit_lab::Look, spec: &str) {
+    use breakit_lab::AntiAlias;
+    for kv in spec.split(',').filter(|s| !s.is_empty()) {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, "off"));
+        let on = !matches!(v, "off" | "0" | "false");
+        let n = v.parse::<usize>().ok();
+        match k {
+            "ssao" if !on => look.ambient_occlusion = None,
+            "ssao" => {
+                use bevy::pbr::ScreenSpaceAmbientOcclusionQualityLevel as Ao;
+                look.ambient_occlusion = Some(match v {
+                    "low" => Ao::Low,
+                    "medium" => Ao::Medium,
+                    "ultra" => Ao::Ultra,
+                    _ => Ao::High,
+                });
+            }
+            "contact" => look.contact_shadows = on,
+            "bloom" => look.bloom = on,
+            "dof" if !on => look.dof = None,
+            "vignette" => look.vignette = on,
+            "shadow_map" => look.shadow_map = n.unwrap_or(look.shadow_map),
+            "cascades" => look.cascades = n.unwrap_or(look.cascades),
+            "lamps" => look.lamp_lights = n.unwrap_or(look.lamp_lights),
+            "lamp_shadows" => look.lamp_shadows = n.unwrap_or(look.lamp_shadows),
+            "reflections" => look.reflections = n.unwrap_or(look.reflections),
+            "detail" => look.surface_detail = on,
+            "aa" => {
+                look.anti_alias = match v {
+                    "fxaa" => AntiAlias::Fxaa,
+                    "smaa" => AntiAlias::Smaa,
+                    "taa" => AntiAlias::Taa,
+                    _ => AntiAlias::Off,
+                }
+            }
+            _ => warn!("BREAKIT_LOOK: unknown knob {kv}"),
+        }
+    }
 }
 
 fn percentile(sorted: &[f32], p: f32) -> f32 {
@@ -215,6 +260,22 @@ fn script(
             percentile(&gp, 0.95),
             top.join(" "),
         );
+        // Every render diagnostic (all spans, nested ones too, and the
+        // pipeline statistics where the adapter has them) to a side file.
+        let mut side = r.out.clone().into_os_string();
+        side.push(".diag.txt");
+        if let Ok(mut d) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&side)
+        {
+            for diag in diagnostics.iter() {
+                let path = diag.path().as_str();
+                if let (true, Some(v)) = (path.starts_with("render/"), diag.average()) {
+                    let _ = writeln!(d, "{label}\t{phase}\t{path}\t{v:.3}");
+                }
+            }
+        }
         info!("perf run: wrote {phase} ({} frames)", s.len());
     };
     match run.step {
