@@ -1,18 +1,13 @@
-//! Draws the town: the streets laid on the land (asphalt, parking bays,
-//! sidewalks, markings, the square and the quay) and every assembly of
-//! [`stormwall_sim::Town::assemblies`] as a flat-shaded mesh made from
-//! its parts. Vehicles follow [`stormwall_sim::Town::drive`], boats ride
-//! the water.
-//!
-//! Each assembly is an entity with an [`AssemblyView`], so whoever takes
-//! over a broken one (the rigid bodies) can find and hide it. Windows and
-//! lamps share one material whose glow follows [`TownLights::level`].
+//! Draws the town's streets laid on the land (asphalt, parking bays,
+//! sidewalks, markings, the square and the quay). The buildings, piers,
+//! vehicles and props are rigid bodies and drawn by `bodies.rs`; windows
+//! and lamps there share one material whose glow follows
+//! [`TownLights::level`].
 
 use bevy::prelude::*;
-use stormwall_sim::town::{PavedKind, Road, RoadClass, Source, VehicleKind, BAY};
+use stormwall_sim::town::{PavedKind, Road, RoadClass, BAY};
 use stormwall_sim::Shore;
 
-use crate::kitmesh::add_assembly;
 use crate::palette::hex;
 use crate::sim::{Sim, SimSet};
 use crate::terrain::{matte, FlatMesh};
@@ -21,24 +16,10 @@ pub struct TownViewPlugin;
 
 impl Plugin for TownViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_town).add_systems(
-            Update,
-            (
-                drive.in_set(SimSet::Step),
-                (place, lights).in_set(SimSet::View),
-            ),
-        );
+        app.add_systems(PreStartup, lights_material)
+            .add_systems(Startup, spawn_town)
+            .add_systems(Update, lights.in_set(SimSet::View));
     }
-}
-
-/// Marks the entity that draws one assembly of the town.
-#[derive(Component, Clone, Copy, Debug)]
-pub struct AssemblyView {
-    /// Index in `Town::assemblies()` (for whoever takes the assembly over).
-    #[allow(dead_code)]
-    pub index: usize,
-    /// What it is.
-    pub source: Source,
 }
 
 /// The light in the town's windows and lamps.
@@ -327,6 +308,20 @@ fn streets(m: &mut FlatMesh, h: &Heights, sim: &Sim) {
     }
 }
 
+/// The shared glow material of windows and lamps.
+fn lights_material(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let glow = mats.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.35,
+        reflectance: 0.5,
+        ..default()
+    });
+    commands.insert_resource(TownLights {
+        material: glow,
+        level: 0.0,
+    });
+}
+
 fn spawn_town(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -335,44 +330,10 @@ fn spawn_town(
 ) {
     let town = &sim.game.town;
     let material = matte(&mut mats);
-    let glow = mats.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.35,
-        reflectance: 0.5,
-        ..default()
-    });
-    commands.insert_resource(TownLights {
-        material: glow.clone(),
-        level: 0.0,
-    });
     let heights = Heights::new(&sim.game.shore);
     let mut ground = FlatMesh::default();
     streets(&mut ground, &heights, &sim);
-    commands.spawn((
-        Mesh3d(meshes.add(ground.mesh())),
-        MeshMaterial3d(material.clone()),
-    ));
-    let (mut solid, mut lit) = (FlatMesh::default(), FlatMesh::default());
-    let sources = town.sources();
-    for (index, a) in town.assemblies().iter().enumerate() {
-        solid.clear();
-        lit.clear();
-        add_assembly(&mut solid, &mut lit, a);
-        let mut e = commands.spawn((
-            AssemblyView {
-                index,
-                source: sources[index],
-            },
-            Transform::from_translation(Vec3::from(a.origin))
-                .with_rotation(Quat::from_rotation_y(a.yaw)),
-            Visibility::default(),
-            Mesh3d(meshes.add(solid.mesh())),
-            MeshMaterial3d(material.clone()),
-        ));
-        if !lit.positions.is_empty() {
-            e.with_child((Mesh3d(meshes.add(lit.mesh())), MeshMaterial3d(glow.clone())));
-        }
-    }
+    commands.spawn((Mesh3d(meshes.add(ground.mesh())), MeshMaterial3d(material)));
     info!(
         "town: {} buildings, {} vehicles, {} props, {} piers, {} roads",
         town.buildings.len(),
@@ -381,64 +342,6 @@ fn spawn_town(
         town.piers.len(),
         town.roads.len()
     );
-}
-
-/// The traffic drives on with the play clock.
-fn drive(time: Res<Time>, mut sim: ResMut<Sim>) {
-    let dt = time.delta_secs_f64().min(0.1) * sim.speed.min(1) as f64;
-    sim.game.town.drive(dt);
-}
-
-/// Puts every assembly where the town has it: vehicles at their pose,
-/// boats on the water, collapsed buildings flattened (until the rigid
-/// bodies take them over).
-fn place(sim: Res<Sim>, mut q: Query<(&AssemblyView, &mut Transform)>) {
-    let town = &sim.game.town;
-    let shore = &sim.game.shore;
-    for (view, mut tf) in &mut q {
-        match view.source {
-            Source::Vehicle(i) => {
-                let v = &town.vehicles[i];
-                let mut y = v.pos[1];
-                let mut rot = Quat::from_rotation_y(v.yaw as f32);
-                if v.kind == VehicleKind::Boat {
-                    let (x, z) = (v.pos[0], v.pos[2]);
-                    if shore.depth_at(x, z) > 0.4 {
-                        y = shore.surface_at(x, z);
-                        // Rock a little with the slope of the water.
-                        let roll = shore.surface_at(x + 1.5, z) - shore.surface_at(x - 1.5, z);
-                        let pitch = shore.surface_at(x, z + 2.5) - shore.surface_at(x, z - 2.5);
-                        rot = Quat::from_rotation_z((roll / 3.0).clamp(-0.5, 0.5) as f32)
-                            * Quat::from_rotation_x((-pitch / 5.0).clamp(-0.5, 0.5) as f32)
-                            * rot;
-                    }
-                }
-                let at = Vec3::new(v.pos[0] as f32, y as f32, v.pos[2] as f32);
-                if tf.translation != at || tf.rotation != rot {
-                    tf.translation = at;
-                    tf.rotation = rot;
-                }
-            }
-            Source::Building(i) => {
-                let flat = if town.buildings[i].collapsed() {
-                    0.12
-                } else {
-                    1.0
-                };
-                if tf.scale.y != flat {
-                    tf.scale.y = flat;
-                }
-            }
-            Source::Prop(i) => {
-                let down = town.props[i].down;
-                let want = if down { 0.2 } else { 1.0 };
-                if tf.scale.y != want {
-                    tf.scale.y = want;
-                }
-            }
-            Source::Pier(_) => {}
-        }
-    }
 }
 
 /// Follows [`TownLights::level`] with the glow of the windows.

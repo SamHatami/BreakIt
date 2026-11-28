@@ -9,7 +9,7 @@
 //! the box.
 
 use bevy::prelude::*;
-use stormwall_sim::parts::{Assembly, Part, Shape, Stuff};
+use stormwall_sim::parts::{Part, Shape, Stuff};
 
 use crate::palette::{hex, shade};
 use crate::terrain::FlatMesh;
@@ -141,19 +141,5 @@ pub fn add_part(m: &mut FlatMesh, part: &Part, at: Vec3, rot: Quat) {
             }
             face(m, &low, at, shade(col, 0.8));
         }
-    }
-}
-
-/// Adds all of an assembly's parts in the assembly's own frame: the
-/// glowing ones (windows, lamps) to `glow`, the rest to `solid`.
-pub fn add_assembly(solid: &mut FlatMesh, glow: &mut FlatMesh, a: &Assembly) {
-    for part in &a.parts {
-        let m = if part.glow { &mut *glow } else { &mut *solid };
-        add_part(
-            m,
-            part,
-            Vec3::from(part.pos),
-            Quat::from_rotation_y(part.yaw),
-        );
     }
 }

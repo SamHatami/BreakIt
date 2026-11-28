@@ -11,9 +11,11 @@
 
 use std::collections::VecDeque;
 
+use crate::bodies::Bodies;
 use crate::coast::Coast;
 use crate::shore::{line_cells, Shore, ShoreEvent};
 use crate::storm::Storm;
+use crate::town::Source;
 use crate::town::Town;
 use crate::walls::{FailureMode, Materials, WallKind};
 
@@ -109,6 +111,10 @@ pub struct Game {
     pub shore: Shore,
     /// The town.
     pub town: Town,
+    /// Everything breakable in it as rigid bodies.
+    pub bodies: Bodies,
+    /// What each of the bodies' assemblies stands for in the town.
+    pub owners: Vec<Source>,
     /// Building stock.
     pub stock: Materials,
     /// Crews; each works on one order at a time.
@@ -143,10 +149,16 @@ impl Game {
         let coast = Coast::new(seed);
         let town = Town::generate(&coast, seed);
         let mut shore = Shore::new(coast, dx);
-        apply_obstacles(&mut shore, &town);
+        // Everything in the town is a breakable assembly, in the order of
+        // `Town::sources`.
+        let owners = town.sources();
+        let bodies = Bodies::new(&shore, town.assemblies());
+        bodies.apply_obstacles(&mut shore);
         Self {
             shore,
             town,
+            bodies,
+            owners,
             stock: Materials::new(500, 260, 420, 160),
             crews: 4,
             orders: VecDeque::new(),
@@ -398,10 +410,14 @@ impl Game {
         };
         while self.carry >= self.water_dt {
             self.carry -= self.water_dt;
-            apply_obstacles(&mut self.shore, &self.town);
+            self.bodies.apply_obstacles(&mut self.shore);
             let storm = storm_t.map(|t| (&self.storm, t));
             let ev = self.shore.step(self.water_dt, storm);
             self.events.extend(ev);
+            self.drive(self.water_dt);
+            let ev = self.bodies.step(&mut self.shore, self.water_dt);
+            self.events.extend(ev);
+            self.sync_town();
             self.town.step(&self.shore, self.water_dt);
         }
         if let Phase::Storm { t } = self.phase {
@@ -409,6 +425,48 @@ impl Game {
             if self.storm.over(t) {
                 self.finish_storm();
             }
+        }
+    }
+
+    /// Copies the bodies' damage into the town: a building is collapsed
+    /// once most of its mass has broken away.
+    fn sync_town(&mut self) {
+        for (k, o) in self.owners.iter().enumerate() {
+            match *o {
+                Source::Building(i) => {
+                    if let Some(b) = self.town.buildings.get_mut(i) {
+                        b.damage = (self.bodies.damage(k) as f64 / 0.5).min(1.0);
+                    }
+                }
+                Source::Vehicle(i) => {
+                    if let Some(v) = self.town.vehicles.get_mut(i) {
+                        v.damage = self.bodies.damage(k) as f64;
+                        v.adrift |= self.bodies.adrift(k);
+                    }
+                }
+                Source::Prop(i) => {
+                    if let Some(p) = self.town.props.get_mut(i) {
+                        p.down |= self.bodies.damage(k) > 0.5;
+                    }
+                }
+                Source::Pier(_) => {}
+            }
+        }
+    }
+
+    /// Moves the traffic on and puts each driven vehicle's body where the
+    /// town has it (the bodies take over once the water lifts it).
+    fn drive(&mut self, dt: f64) {
+        self.town.drive(dt);
+        for v in &self.town.vehicles {
+            if v.parked || v.adrift || v.road.is_none() {
+                continue;
+            }
+            self.bodies.set_kinematic_pose(
+                v.assembly,
+                [v.pos[0] as f32, v.pos[1] as f32, v.pos[2] as f32],
+                v.yaw as f32,
+            );
         }
     }
 
@@ -521,18 +579,6 @@ impl Materials {
             self.stone.min(o.stone),
             self.concrete.min(o.concrete),
         )
-    }
-}
-
-fn apply_obstacles(shore: &mut Shore, town: &Town) {
-    shore.obstacles.fill(0.0);
-    let g = shore.grid();
-    let depth = shore.water.solver.depth().to_vec();
-    for (x, z, per_metre) in town.obstacles() {
-        if let Some((i, j)) = g.cell_at(x, z) {
-            let c = g.c(i, j);
-            shore.obstacles[c] += per_metre * depth[c].min(6.0);
-        }
     }
 }
 

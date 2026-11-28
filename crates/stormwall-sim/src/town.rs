@@ -29,8 +29,6 @@ use crate::shore::Shore;
 
 /// Water depth over a floor that counts as flooding it, m.
 pub const FLOOD_DEPTH: f64 = 0.25;
-/// Momentum flux per metre (`h v²`, m³/s²) a typical house wall stands.
-const HOUSE_STRENGTH: f64 = 6.0;
 /// The strip along the top of the beach that the town leaves free for the
 /// player's walls: from and to, m inland of the shoreline.
 pub const WALL_STRIP: (f64, f64) = (26.0, 40.0);
@@ -94,7 +92,8 @@ pub struct Building {
     pub style: u32,
     /// What it is worth to the town (people living or working there).
     pub value: u32,
-    /// Damage, 0 sound to 1 collapsed.
+    /// Damage, 0 sound to 1 collapsed: set from the rigid bodies (see
+    /// `bodies`), 1 once half its mass has broken away.
     pub damage: f64,
     /// Deepest water over its floor so far this storm, m.
     pub flood: f64,
@@ -762,18 +761,13 @@ impl Town {
     }
 
     /// Lets the water at the shore act on the town for `dt` seconds.
-    pub fn step(&mut self, shore: &Shore, dt: f64) {
+    pub fn step(&mut self, shore: &Shore, _dt: f64) {
         for b in &mut self.buildings {
             if b.collapsed() {
                 continue;
             }
             let h = (shore.depth_at(b.x, b.z) + shore.ground_at(b.x, b.z) - b.floor).max(0.0);
             b.flood = b.flood.max(h);
-            let (u, v) = shore.velocity_at(b.x, b.z);
-            let flux = shore.depth_at(b.x, b.z) * (u * u + v * v);
-            if flux > HOUSE_STRENGTH {
-                b.damage = (b.damage + 0.25 * (flux / HOUSE_STRENGTH - 1.0) * dt).min(1.0);
-            }
         }
         for v in &mut self.vehicles {
             if v.adrift || v.kind == VehicleKind::Boat {

@@ -59,10 +59,12 @@ fn main() {
     g.start_storm();
     let t0 = Instant::now();
     let mut steps = 0;
+    let mut body_ms = 0.0f64;
     let mut next = 10.0;
     while let Phase::Storm { t } = g.phase {
         g.update(1.0 / 30.0);
         steps += 1;
+        body_ms += g.bodies.stats.total_ms as f64;
         if std::env::var("DEBUG").is_ok() {
             if let Some(e) = g.events.first().copied() {
                 let stormwall_sim::ShoreEvent::Breach { cell, kind, mode } = e;
@@ -145,6 +147,13 @@ fn main() {
                 st.pressure_iterations,
                 t0.elapsed().as_secs_f64() * 1e3 / steps as f64
             );
+            let b = &g.bodies.stats;
+            println!(
+                "         bodies: {} clusters ({} awake, {} asleep), {} parts ({} free), {} solves, worst bond {:.2}; {:.2} ms (water forces {:.2}, rapier {:.2}, bonds {:.2}), mean {:.2} ms/step",
+                b.clusters, b.awake, b.asleep, b.parts, b.free_parts, b.solves, b.worst,
+                b.total_ms, b.water_ms, b.rapier_ms, b.bonds_ms,
+                body_ms / steps as f64
+            );
         }
     }
     let r = g.report.as_ref().unwrap();
@@ -159,4 +168,17 @@ fn main() {
         r.peak_level
     );
     println!("buildings {}", g.town.buildings.len());
+    let kinds = |k: stormwall_sim::parts::AssemblyKind| {
+        g.bodies.assemblies().iter().filter(|a| a.kind == k).count()
+    };
+    use stormwall_sim::parts::AssemblyKind as K;
+    println!(
+        "assemblies: {} buildings, {} vehicles, {} boats, {} props/piers; {} parts; bodies {:.2} ms/step mean over the storm",
+        kinds(K::Building),
+        kinds(K::Vehicle),
+        kinds(K::Boat),
+        kinds(K::Prop) + kinds(K::Pier),
+        g.bodies.stats.parts,
+        body_ms / steps.max(1) as f64
+    );
 }

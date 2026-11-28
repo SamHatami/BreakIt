@@ -10,6 +10,9 @@ publish = false
 
 [dependencies]
 breakit-water = { path = "../breakit-water" }
+breakit-core = { path = "../breakit-core" }
+rapier3d = { workspace = true }
+rayon = "1"
 
 [lints]
 workspace = true

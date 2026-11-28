@@ -94,6 +94,9 @@ pub struct Shore {
     /// Extra drag per cell from things standing in the water (houses),
     /// `½ C_d A`, m², set by the game each step.
     pub obstacles: Vec<f64>,
+    /// Drag from things drifting in the water, as `(x, z, ½ C_d A, vx,
+    /// vz)`, set by the game each step.
+    pub drifting: Vec<(f64, f64, f64, f64, f64)>,
     /// Cells whose bed is out of date with their tile.
     dirty: bool,
     /// Time since the bed was last brought up to date, s.
@@ -158,6 +161,7 @@ impl Shore {
             ground_kind: kinds,
             tiles: vec![None; n],
             obstacles: vec![0.0; n],
+            drifting: Vec::new(),
             dirty: false,
             since_refresh: 0.0,
             still_level: 0.0,
@@ -339,6 +343,9 @@ impl Shore {
                 self.water.solver.add_blockage(x, z, k, 0.0, 0.0);
             }
         }
+        for &(x, z, k, vx, vz) in &self.drifting {
+            self.water.solver.add_blockage(x, z, k, vx, vz);
+        }
         self.water.advance(dt, drive);
         self.load_walls(dt)
     }
@@ -466,6 +473,32 @@ impl Shore {
             self.since_refresh = 1.0;
         }
         events
+    }
+
+    /// Something pushes on the tile in `cell` with `force` (N, horizontal)
+    /// for `dt` seconds: debris, a boat, a car. Returns the breach if it
+    /// gave way.
+    pub fn hit(&mut self, cell: usize, force: f64, dt: f64) -> Option<ShoreEvent> {
+        let mut tile = self.tiles.get(cell).copied().flatten()?;
+        if tile.built <= 0.0 || tile.state.breached() {
+            return None;
+        }
+        let friction = self.ground_kind[cell].friction();
+        let mut spec = *tile.kind.spec();
+        spec.height *= tile.built;
+        let dx = self.grid().dx;
+        spec.hit(force, dx, friction, &mut tile.state, dt);
+        self.tiles[cell] = Some(tile);
+        if tile.state.breached() {
+            self.dirty = true;
+            self.since_refresh = 1.0;
+            return Some(ShoreEvent::Breach {
+                cell,
+                kind: tile.kind,
+                mode: tile.state.worst_mode().unwrap_or(FailureMode::Sliding),
+            });
+        }
+        None
     }
 
     /// Level of the open sea beyond the simulated water (absolute y, m) at

@@ -45,6 +45,7 @@ undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
 nalgebra = "0.33"
+rapier3d = "0.36.1"
 
 # Bevy is slow in debug builds; optimise dependencies but keep our own code
 # quick to compile.
